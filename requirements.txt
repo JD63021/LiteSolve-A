@@ -1,0 +1,11 @@
+# GUI and solver Python dependencies (use an existing environment if preferred).
+numpy
+scipy
+pyamg
+numba
+matplotlib
+meshio
+PySide6
+vtk
+gmsh
+python-xlib; sys_platform == "linux"

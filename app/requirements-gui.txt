@@ -1,0 +1,10 @@
+# Install only into the existing LiteSolve GUI venv, not ParaView's Python.
+PySide6
+vtk
+numpy
+scipy
+matplotlib
+gmsh
+
+# Optional X11 full ParaView desktop hosting
+python-xlib; sys_platform == "linux"

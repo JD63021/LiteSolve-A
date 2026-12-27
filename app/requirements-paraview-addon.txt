@@ -1,0 +1,4 @@
+# For the separate ParaView environment only. Do NOT pip install vtk here.
+trame
+trame-vtk
+trame-vuetify

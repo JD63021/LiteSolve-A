@@ -1,0 +1,51 @@
+{
+  "nu": 1.5e-05,
+  "density": 1.225,
+  "refine": 1,
+  "curved": false,
+  "boundary_conditions": {
+    "inlet_left": {
+      "type": "plug_normal",
+      "speed": 10.0,
+      "intensity": 0.05,
+      "length_scale": 0.0021
+    },
+    "inlet_right": {
+      "type": "plug_normal",
+      "speed": 6.0,
+      "intensity": 0.08,
+      "length_scale": 0.0015
+    },
+    "outlet_1": {
+      "type": "pressure_outlet",
+      "pressure": 0
+    },
+    "outlet_2": {
+      "type": "pressure_outlet",
+      "pressure": 0
+    },
+    "outlet_3": {
+      "type": "pressure_outlet",
+      "pressure": 0
+    },
+    "walls": {
+      "type": "wall"
+    }
+  },
+  "wall_normal": "dcc",
+  "dcc_penalty": 4.0,
+  "tau_condition": "strong",
+  "tau_gamma": 0.0,
+  "momentum_sweeps": 2,
+  "momentum_damping": 0.6,
+  "pressure_rtol": 0.1,
+  "pressure_maxiter": 60,
+  "pressure_relaxation": 0.99,
+  "flow_relaxation": 0.5,
+  "relaxation": 0.7,
+  "amg_rebuild_every": 50,
+  "scalar_sweeps": 2,
+  "steps": 500,
+  "report_every": 25,
+  "vtu_every": 100
+}
