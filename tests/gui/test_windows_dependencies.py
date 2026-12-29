@@ -15,6 +15,18 @@ with patch.object(sys,'path',[str(Path(__file__).resolve().parents[2]/'windows')
 
 
 class WindowsDependencies(unittest.TestCase):
+    def test_optional_freecad(self):
+        with patch.object(deps,'freecad_command',side_effect=[None,None,'found','found']), \
+             patch.object(deps.shutil,'which',return_value='winget.exe'), \
+             patch.object(deps.cuda_setup,'yes',side_effect=[False,True]), \
+             patch.object(deps.subprocess,'run') as run:
+            self.assertFalse(deps.install_cad())
+            run.assert_not_called()
+            self.assertTrue(deps.install_cad())
+            self.assertTrue(deps.install_cad())
+            run.assert_called_once_with(['winget.exe','install','--id','FreeCAD.FreeCAD',
+                                         '--exact','--source','winget'],check=True)
+
     def test_find_installed(self):
         with tempfile.TemporaryDirectory(prefix='PV test ') as tmp:
             p=Path(tmp)/'ParaView 6.1.1/bin/paraview.exe'
@@ -147,6 +159,7 @@ class NativePrerequisites(unittest.TestCase):
                  patch.object(deps.repair_cpu,'repair',return_value=int(not cpu)), \
                  patch.object(deps.cuda_setup,'ensure_gpu',return_value=gpu) as check, \
                  patch.object(deps,'install_viewer',return_value=0),patch.object(deps,'shortcuts'), \
+                 patch.object(deps,'install_cad',return_value=False), \
                  patch.object(deps.subprocess,'run') as launch:
                 self.assertEqual(deps.main(),0 if cpu or gpu else 1)
                 check.assert_called_once()

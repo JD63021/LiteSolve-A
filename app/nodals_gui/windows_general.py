@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Custom steady RANS cases for the native Stepwise and Expert workspaces."""
 from pathlib import Path
+import math
 import sys
+
+from PySide6.QtCore import QTimer
 
 from PySide6.QtWidgets import QHBoxLayout
 
 from .unified_benchmark import inlet_defaults
 from .unified_benchmark_gui import BenchmarkBase
-from .unified_core import integer, read
+from .unified_core import integer, read, mesh_fingerprint
 from .unified_gui import NAMES, ROOT, combo
 
 
@@ -49,6 +52,11 @@ class GeneralWorkspace(BenchmarkBase):
 
     def build_geometry(self):
         layout=self.page(NAMES[0],True)
+        self.design_path=None
+        if not self.expert:
+            self.create_button=self.button(layout,'Create geometry…   •   FreeCAD',lambda:self.guard(self.create_geometry))
+            self.note(layout,'Build a fluid volume from dimensions, edit the manifold example or reopen design.json. '
+                             'Use in Stepwise loads the finished model and its face groups here.')
         self.note(layout,'Generate a cylinder, open one closed STEP or BREP fluid solid, or load a named mesh. '
                          'Use metres for dimensions. For a mesh in millimetres, enter 0.001 as the scale.')
         form=self.form(layout)
@@ -75,6 +83,52 @@ class GeneralWorkspace(BenchmarkBase):
         self.source_changed()
         layout.addStretch(1)
 
+    def create_geometry(self):
+        from .cad_editor import DesignEditor
+        self.source_cap()
+        recipe=read(self.design_path) if self.design_path else None
+        editor=DesignEditor(self,recipe)
+        try:
+            if editor.engine():
+                QTimer.singleShot(0,editor.build)
+            if editor.exec():
+                self.use_design(editor.folder)
+        finally:
+            editor.deleteLater()
+
+    def use_design(self,folder):
+        # Reuse the exact STEP scan that the user inspected. Importing a
+        # second time would risk handing a different face order to Stepwise.
+        path=folder/'Fluid.step'
+        meta=read(folder/'geometry.json')
+        if meta['signature']!=mesh_fingerprint(path):
+            raise ValueError('The STEP file changed during review. Rebuild the design.')
+        self.design_path=folder/'design.json'
+        self.create_button.setText('Edit or create geometry…   •   FreeCAD')
+        self.source.setCurrentIndex(self.source.findData('cad'))
+        self.geom_path.setText(str(path))
+        self.begin_project(self.source_req(),folder)
+        # Start with roughly four elements across the narrowest round port.
+        diameters=[2*math.sqrt(f['area']/math.pi) for f in meta['faces'] if f['suggested']!='wall']
+        size=min(diameters)/4 if diameters else max(meta['bounds'][i+3]-meta['bounds'][i] for i in range(3))/40
+        self.bulk_h.setText(f'{size:.6g}')
+        self.bulk_first.setText(f'{size/2:.6g}')
+        self.box_enabled.setChecked(False)
+        self.scan_complete()
+        self.geometry_info.setText(self.geometry_info.text()+'\nDesign loaded. Continue with Next. '
+            'Review the boundary values before meshing. Initial inlet speed is 10 m/s.')
+        self.status.setText('Geometry ready. No further scan is needed.')
+
+    def scan(self):
+        if (self.source.currentData()=='cad' and self.design_path and
+                Path(self.geom_path.text()).resolve()==self.design_path.with_name('Fluid.step').resolve()):
+            self.status.setText('This design is already scanned. Edit and rebuild it to change dimensions.')
+            if self.project==self.design_path.parent and self.meta:
+                return
+            self.create_geometry()
+            return
+        super().scan()
+
     def source_changed(self,*_):
         kind=self.source.currentData()
         self.diameter.setEnabled(kind=='cylinder')
@@ -84,11 +138,19 @@ class GeneralWorkspace(BenchmarkBase):
         if hasattr(self,'layer_table'):
             self.update_mesh_controls()
 
+    def source_cap(self):
+        return integer(self.cap.text(),'Maximum tetrahedra',1,10000000)
+
     def source_req(self):
-        integer(self.cap.text(),'Maximum tetrahedra',1,10000000)
+        self.source_cap()
         return super().source_req()
 
     def default_bc(self,typ,b=None):
+        if not b and self.meta and self.meta.get('freecad'):
+            areas=[f['area'] for f in self.meta['faces'] if f['suggested']=='inlet']
+            diameter=2*math.sqrt(min(areas)/math.pi) if areas else .025
+            k=1.5*(.05*10.)**2
+            b=dict(speed_m_s=10.,k=k,omega=math.sqrt(k)/(.09**.25*.07*diameter))
         if not b and self.meta and self.meta['source']=='cylinder':
             # A starting point only. The boundary table owns the actual speeds.
             b=inlet_defaults(self.scan_req['diameter'],1.460735e-5,100000.)

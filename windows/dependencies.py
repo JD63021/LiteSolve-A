@@ -12,6 +12,7 @@ import urllib.request
 import repair_cpu
 import cuda_setup
 from lite_runtime import paraview_executable
+from nodals_gui.cad_engine import discover as freecad_command
 from build import toolchain
 
 # Kitware x64 desktop MSI. Release hash from Microsoft's manifest:
@@ -79,6 +80,26 @@ def install_viewer(standalone=False):
     return 0
 
 
+def install_cad():
+    path=freecad_command()
+    if path:
+        print('FreeCAD command found',path)
+        return True
+    print('FreeCAD is optional for the Stepwise geometry editor. STEP imports and benchmarks work without it.')
+    winget=shutil.which('winget.exe')
+    if winget and cuda_setup.yes('Install FreeCAD via WinGet for creating geometry?'):
+        subprocess.run([winget,'install','--id','FreeCAD.FreeCAD','--exact','--source','winget'],check=True)
+        path=freecad_command()
+        if path:
+            print('FreeCAD command found',path)
+            return True
+    elif not winget and cuda_setup.yes('Open the official FreeCAD download page?'):
+        import webbrowser
+        webbrowser.open('https://www.freecad.org/downloads.php')
+    print('To use an existing copy, locate FreeCADCmd.exe in the editor under FreeCAD...')
+    return False
+
+
 def ensure_cpp():
     try:
         toolchain()
@@ -142,6 +163,8 @@ def main():
         raise RuntimeError('Use native x64 Windows Python.')
     if sys.argv[1:]==['--paraview']:
         return install_viewer(standalone=True)
+    if sys.argv[1:]==['--freecad']:
+        return 0 if install_cad() else 1
     ensure_cpp()
     print('Visual Studio C++ tools and Windows SDK found.')
     if sys.argv[1:]==['--gpu']:
@@ -150,20 +173,22 @@ def main():
         return repair_cpu.repair()
     if sys.argv[1:]:
         raise ValueError('Unknown setup option.')
-    print('\n[1/3] CPU solver and Microsoft MPI')
+    print('\n[1/4] CPU solver and Microsoft MPI')
     cpu=optional('CPU setup',lambda: repair_cpu.repair()==0)
     if not cpu:
         print('CPU unavailable. Rerun Repair-CPU.cmd after installing the missing components.')
-    print('\n[2/3] NVIDIA driver, CUDA Toolkit and compiler')
+    print('\n[2/4] NVIDIA driver, CUDA Toolkit and compiler')
     gpu=optional('NVIDIA setup',cuda_setup.ensure_gpu)
     if gpu:
         print('PERF13 and PERF10 will build on first use. To prebuild, use Build-GPU.cmd and Build-PERF10.cmd.')
     else:
         print('CUDA tools unavailable. Run Repair-GPU.cmd later if needed.')
-    print('\n[3/3] ParaView desktop viewer')
+    print('\n[3/4] ParaView desktop viewer')
     viewer=optional('ParaView',lambda: install_viewer()==0)
     if not viewer:
         print('ParaView is optional. Retry using Install-ParaView.cmd.')
+    print('\n[4/4] FreeCAD geometry editor')
+    optional('FreeCAD',install_cad)
     if not cpu and gpu:
         subprocess.run([sys.executable,'-X','utf8','-u',str(repair_cpu.ROOT/'windows/setup_native.py'),
                         '--launcher-only'],cwd=repair_cpu.ROOT,check=True)

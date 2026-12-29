@@ -23,6 +23,16 @@ LiteSolve-A runs steady k–τ SST RANS on native Windows x64. **Stepwise** and 
 5. Choose **Prepare editable case** and check the reported area and inward flow for each inlet. The project contains model.case, boundary_report.json and a numbered mesh snapshot. Prepare again after changing solver or boundary settings.
 6. In **Solve & results**, start or stop the run, follow residuals, open ParaView or integrate saved results by original face or assigned group.
 
+## Build a fluid volume in Stepwise
+
+FreeCAD is optional. On a working installation, run **Install-FreeCAD.cmd** to detect it or accept the WinGet prompt. For a custom installation use **FreeCAD…** in the editor to locate FreeCADCmd.exe. FreeCAD runs in its own process. The solver, benchmarks and existing file import paths work independently.
+
+1. Open **Stepwise → Geometry → Create geometry…**. The first design is a 300 mm long, 50 mm diameter header with two opposed 25 mm inlets and six 14 mm outlets at 45 mm pitch. The inlet ends are at X = ±220 mm. The six outlets run along +Z to 100 mm, starting at X = −112.5 mm. The preview builds automatically when FreeCAD is detected.
+2. On **Features**, edit the dimensions in **mm** or choose **New**. Add or cut cylinders, boxes or tapered pipes. The axis sets the direction of a cylinder or taper. Enter a copy count and a pitch vector for a linear pattern. Use **Far end** to label the end of each copy automatically. The solid represents fluid, so intersecting pipes are added. A cut removes fluid.
+3. Choose **Build / update** after edits. Drag to orbit and scroll to zoom. Click a face or use the **Faces** table. **Edit source feature** opens the dimensions when the face belongs to one feature. For a pattern this changes all copies. To assign a boundary, select one or more rows with Ctrl or Shift, enter a group name, choose the role and click **Assign selected faces**. LiteSolve matches manual assignments by surface type, centre and area when you rebuild. Review unmatched assignments before continuing.
+4. Choose **Use in Stepwise → Next**. The geometry is already scanned. Each build gets its own project folder with design.json, Fluid.FCStd and Fluid.step. To revise a design later, choose **Open…** in the editor and select design.json. Changes made in a separate FreeCAD session can be imported as a new STEP.
+5. Review the new project's boundary values. The editor starts with 10 m/s inlet speeds, shared turbulence values based on 5% intensity, and zero outlet traction. The example starts with a bulk size of 0.0035 m. Choose wall resolution and layers for your problem before meshing. A rebuild starts a new mesh and boundary setup. Earlier projects remain on disk.
+
 ## Installing or repairing individual components
 
 | Command | What it checks |

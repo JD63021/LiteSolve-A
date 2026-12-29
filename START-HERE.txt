@@ -32,6 +32,11 @@ LiteSolve-A   |   Windows x64 beta   |   Steady k-tau SST RANS
    Viewer         ParaView desktop is optional. Accept to install it now,
                   or run Install-ParaView.cmd later.
 
+   Geometry       FreeCAD is optional for creating shapes in Stepwise.
+                  Accept the setup prompt or run Install-FreeCAD.cmd.
+                  For an existing copy, use FreeCAD... in the editor
+                  to locate FreeCADCmd.exe.
+
    The CPU and GPU paths are independent. One working backend is enough.
    Installation does not start a CFD calculation.
 
@@ -43,6 +48,12 @@ LiteSolve-A   |   Windows x64 beta   |   Steady k-tau SST RANS
    GPU libraries build on first use. Build-GPU.cmd prebuilds PERF13.
    Build-PERF10.cmd prebuilds PERF10 and checks a small known matrix.
    Use Check-Windows.cmd for optional local checks without a flow solve.
+
+   To try the editable manifold, choose Stepwise > Geometry > Create
+   geometry. Edit dimensions in mm and click Build / update. Click a
+   face to review its group. Choose Use in Stepwise, then Next. Review
+   inlet speeds and mesh controls in SI units. Open design.json in the
+   editor to resume a previous design. See README.md for details.
 
 5. For a custom case, scan a cylinder or STEP/BREP fluid volume, or load
    a named MSH/NPZ mesh. Assign inlet, outlet and wall groups. Use the

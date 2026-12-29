@@ -228,6 +228,10 @@ def cad_scan(g,req,out):
 def cad_mesh(g,req,out):
     old=read(out/'geometry.json');meta=cad_model(g,req)
     if req['source']=='cad' and mesh_fingerprint(req['path'])!=old.get('signature'):raise ValueError('CAD changed: scan again')
+    if old.get('freecad') and (len(old['faces'])!=len(meta['faces']) or any(
+            a['type']!=b['type'] or not np.allclose(a['center'],b['center'],rtol=1.e-9,atol=1.e-10)
+            for a,b in zip(old['faces'],meta['faces']))):
+        raise ValueError('CAD faces changed since selection. Rebuild the design and check the ports.')
     if old.get('source_settings')!={k:req.get(k) for k in ('path','diameter','length')}:raise ValueError('Geometry settings changed: scan again')
     if [x['id'] for x in old['faces']]!=[x['id'] for x in meta['faces']] or not np.allclose([x['area'] for x in old['faces']],[x['area'] for x in meta['faces']],rtol=1e-10,atol=0):raise ValueError('CAD face identity changed: scan again')
     h=positive(req['h'],'Bulk mesh h');cap=integer(req['cap'],'Cell cap',1,10000000)

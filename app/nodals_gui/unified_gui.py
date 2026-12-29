@@ -146,9 +146,15 @@ class UnifiedWorkspace(QWidget):
         return r
     def geom_signature(self,r):return {k:v for k,v in r.items() if k!='cap'}
     def scan(self):
-        req=self.source_req();parent=Path(self.output_root.text()).expanduser().resolve();parent.mkdir(parents=True,exist_ok=True);self.project=parent/('project_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'));self.project.mkdir();self.meta=None;self.mesh_key=None;self.prepared_key=None;self.run_dir=None;self.layer_cache={};self.bc_cache={};self.geometry_info.setText('Scanning '+str(self.project));self.edit_case.clear();self.face_table.setRowCount(0);self.bc_table.setRowCount(0);self.layer_table.setRowCount(0);self.results.clear();self.log.clear();self.scan_req=req;write(self.project/'geometry_request.json',req)
+        req=self.source_req();parent=Path(self.output_root.text()).expanduser().resolve();parent.mkdir(parents=True,exist_ok=True);folder=parent/('project_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'));folder.mkdir()
+        self.begin_project(req,folder)
+        py=self.solver_python.text() if req['source']=='benchmark' or req.get('structured') or req.get('ahmed_archive') else self.mesher_python.text()
+        self.launch('scan',[py,'-u','-m','nodals_gui.unified_mesh','scan',str(self.project/'geometry_request.json')])
+
+    def begin_project(self,req,folder):
+        self.project=folder
+        self.meta=None;self.mesh_key=None;self.prepared_key=None;self.run_dir=None;self.layer_cache={};self.bc_cache={};self.geometry_info.setText('Scanning '+str(self.project));self.edit_case.clear();self.face_table.setRowCount(0);self.bc_table.setRowCount(0);self.layer_table.setRowCount(0);self.results.clear();self.log.clear();self.scan_req=req;write(self.project/'geometry_request.json',req)
         for k,w in [('solver_root',self.solver_root),('solver_python',self.solver_python),('mesher_python',self.mesher_python),('output_root',self.output_root)]:self.settings.setValue(k,w.text())
-        py=self.solver_python.text() if req['source']=='benchmark' or req.get('structured') or req.get('ahmed_archive') else self.mesher_python.text();self.launch('scan',[py,'-u','-m','nodals_gui.unified_mesh','scan',str(self.project/'geometry_request.json')])
     def require_geometry(self):
         if not self.meta or not self.project:raise ValueError('Scan the geometry first')
         if self.geom_signature(self.source_req())!=self.geom_signature(self.scan_req):raise ValueError('Geometry or solver folder changed: scan again')

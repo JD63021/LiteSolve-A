@@ -92,7 +92,7 @@ def main():
             if a.check:
                 env=dict(os.environ,QT_QPA_PLATFORM='offscreen',OPENBLAS_NUM_THREADS='1',
                          PYTHONPATH=os.pathsep.join(str(ROOT/p) for p in ['app','tests/gui','installers','tools','installers/resident/resident']))
-                run(['-m','unittest','-v','test_windows_native','test_windows_general','test_windows_build','test_windows_re','test_windows_dependencies','test_cpu_mpi.Controls.test_numerical_controls',
+                run(['-m','unittest','-v','test_windows_native','test_windows_general','test_windows_cad','test_windows_build','test_windows_re','test_windows_dependencies','test_cpu_mpi.Controls.test_numerical_controls',
                      'test_cpu_mpi.Controls.test_reject_invalid_controls','test_cpu_mpi.MeshContract.test_slip_partition_files',
                      'test_cpu_mpi.MeshContract.test_output_and_live_view_with_synthetic_checkpoint'],log,env)
                 note('Menu, setup and synthetic checkpoint checks passed. No solve was started.')

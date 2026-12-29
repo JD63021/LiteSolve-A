@@ -11,7 +11,7 @@ REQUIREMENTS=HERE/'requirements.txt'
 def prompt(needs_packages):
     summary=('Install missing Python packages in the local .venv folder. ' if needs_packages else
              'The local Python packages are present. ')
-    summary+=('Check Visual Studio, the Windows SDK, Microsoft MPI, NVIDIA CUDA and ParaView. '
+    summary+=('Check Visual Studio, the Windows SDK, Microsoft MPI, NVIDIA CUDA, ParaView and optional FreeCAD. '
               'Setup will ask before opening any missing system installers.')
     try:
         import tkinter as tk
