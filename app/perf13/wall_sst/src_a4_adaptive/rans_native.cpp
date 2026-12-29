@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <climits>
@@ -31,10 +38,10 @@ RD void perf3_scalar_scatter(Request r,const Work&w,CSR m,int i,int j,float v){
  int row=w.pn[i],col=w.pn[j];
  if(!r.slot_cache){scatter(m,row,col,v,r.err);return;}
  int off=r.slot_cache[16*w.element+4*i+j],p=m.row[row]+off;
- if(off<0||p>=m.row[row+1]||m.col[p]!=col||!std::isfinite(v)){fail(r.err);return;}add(m.val+p,v);
+ if(off<0||p>=m.row[row+1]||m.col[p]!=col||!::lite_math::finite_value(v)){fail(r.err);return;}add(m.val+p,v);
 }
 struct ScalarRequest {Request r; const float* tau,*dist; CSR M; float* rhs,*num,*den; int mode,light; const int* dist_offsets;float* strain9=nullptr;int verify9=0;};
-RD void element(ScalarRequest s,int e){auto r=s.r;Work w;if(!load(r,e,w)){fail(r.err);return;}float a[16]={},b[4]={},num[4]={},den[4]={};if(s.mode==3){for(int j=0;j<4;j++)for(int l=0;l<4;l++)perf3_scalar_scatter(r,w,s.M,j,l,w.g.vol*r.p.nu*dot(w.g.g[j],w.g.g[l]));return;}bool light=(s.light==1||s.light==3)&&!(r.p.bf&&w.nf);for(int q=0;q<(light?4:27);q++){float N[4],wt;if(light)rule_light(q,N,wt);else rule(q,N,wt);wt*=w.g.vol;Basis B[12];basis(w.g,w.f,r.p.bf==1?w.nf:0,N,B);V u{},gk{},gt{},gw{},pos{};float gu[3][3]={},k=0,tau=0;for(int j=0;j<4;j++){int node=w.pn[j];k+=N[j]*w.k[j];tau+=N[j]*s.tau[node];for(int d=0;d<3;d++){gk[d]+=w.k[j]*w.g.g[j][d];gt[d]+=s.tau[node]*w.g.g[j][d];pos[d]+=N[j]*r.points[node][d];}}for(int j=0;j<12;j++)for(int d=0;d<3;d++){u[d]+=B[j].v[d]*w.u[j];for(int l=0;l<3;l++)gu[d][l]+=B[j].g[d][l]*w.u[j];}k=fmaxf(k,1e-12f);tau=fmaxf(tau,1e-8f);float om=1/tau,nu=r.p.nu,S2=0,div=0;for(int d=0;d<3;d++){gw[d]=-om*om*gt[d];div+=gu[d][d];for(int l=0;l<3;l++){float v=gu[d][l]+gu[l][d];S2+=.5f*v*v;}}float dist=fmaxf(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q],1e-8f),d2=dist*dist,dk=dot(gk,gw),CD=fmaxf(2*.856f*dk/om,1e-10f),a11=sqrtf(k)/(.09f*om*dist),a12=500*nu/(d2*om),a13=4*.856f*k/(CD*d2),a1=fminf(fminf(fmaxf(a11,a12),a13),10.f),a2=fminf(fmaxf(2*a11,a12),10.f),F1=tanhf(a1*a1*a1*a1),F2=tanhf(a2*a2),sk=.85f*F1+1-F1,sw=.5f*F1+.856f*(1-F1),beta=.075f*F1+.0828f*(1-F1),gamma=5.f/9*F1+.44f*(1-F1),nt=.31f*k/fmaxf(.31f*om,sqrtf(S2)*F2),pm=fmaxf(0.f,S2-2.f/3*div*div),pk=fminf(nt*pm,.9f*k*om),op=gamma*(nt>1e-12f*nu?pk/fmaxf(nt,1e-20f):pm),cross=2*.856f*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmaxf(cross,0.f))*tau,src=beta+fmaxf(-cross,0.f)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09f*om;src=pk;}if(!std::isfinite(nt+react+src)||!(D>0)){fail(r.err);return;}if(s.mode==2){for(int j=0;j<4;j++){num[j]+=wt*N[j]*nt;den[j]+=wt*N[j];}continue;}float metric=0;for(int j=0;j<3;j++)for(int l=0;l<3;l++)metric+=u[j]*w.g.metric[j][l]*u[l];float tm=1/sqrtf(36*D*D*w.g.m2+metric+react*react),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){float test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.f))*dot(w.g.g[j],w.g.g[l])+test*(adv[l]+react*N[l]));}}
+RD void element(ScalarRequest s,int e){auto r=s.r;Work w;if(!load(r,e,w)){fail(r.err);return;}float a[16]={},b[4]={},num[4]={},den[4]={};if(s.mode==3){for(int j=0;j<4;j++)for(int l=0;l<4;l++)perf3_scalar_scatter(r,w,s.M,j,l,w.g.vol*r.p.nu*dot(w.g.g[j],w.g.g[l]));return;}bool light=(s.light==1||s.light==3)&&!(r.p.bf&&w.nf);for(int q=0;q<(light?4:27);q++){float N[4],wt;if(light)rule_light(q,N,wt);else rule(q,N,wt);wt*=w.g.vol;Basis B[12];basis(w.g,w.f,r.p.bf==1?w.nf:0,N,B);V u{},gk{},gt{},gw{},pos{};float gu[3][3]={},k=0,tau=0;for(int j=0;j<4;j++){int node=w.pn[j];k+=N[j]*w.k[j];tau+=N[j]*s.tau[node];for(int d=0;d<3;d++){gk[d]+=w.k[j]*w.g.g[j][d];gt[d]+=s.tau[node]*w.g.g[j][d];pos[d]+=N[j]*r.points[node][d];}}for(int j=0;j<12;j++)for(int d=0;d<3;d++){u[d]+=B[j].v[d]*w.u[j];for(int l=0;l<3;l++)gu[d][l]+=B[j].g[d][l]*w.u[j];}k=fmaxf(k,1e-12f);tau=fmaxf(tau,1e-8f);float om=1/tau,nu=r.p.nu,S2=0,div=0;for(int d=0;d<3;d++){gw[d]=-om*om*gt[d];div+=gu[d][d];for(int l=0;l<3;l++){float v=gu[d][l]+gu[l][d];S2+=.5f*v*v;}}float dist=fmaxf(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q],1e-8f),d2=dist*dist,dk=dot(gk,gw),CD=fmaxf(2*.856f*dk/om,1e-10f),a11=sqrtf(k)/(.09f*om*dist),a12=500*nu/(d2*om),a13=4*.856f*k/(CD*d2),a1=fminf(fminf(fmaxf(a11,a12),a13),10.f),a2=fminf(fmaxf(2*a11,a12),10.f),F1=tanhf(a1*a1*a1*a1),F2=tanhf(a2*a2),sk=.85f*F1+1-F1,sw=.5f*F1+.856f*(1-F1),beta=.075f*F1+.0828f*(1-F1),gamma=5.f/9*F1+.44f*(1-F1),nt=.31f*k/fmaxf(.31f*om,sqrtf(S2)*F2),pm=fmaxf(0.f,S2-2.f/3*div*div),pk=fminf(nt*pm,.9f*k*om),op=gamma*(nt>1e-12f*nu?pk/fmaxf(nt,1e-20f):pm),cross=2*.856f*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmaxf(cross,0.f))*tau,src=beta+fmaxf(-cross,0.f)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09f*om;src=pk;}if(!::lite_math::finite_value(nt+react+src)||!(D>0)){fail(r.err);return;}if(s.mode==2){for(int j=0;j<4;j++){num[j]+=wt*N[j]*nt;den[j]+=wt*N[j];}continue;}float metric=0;for(int j=0;j<3;j++)for(int l=0;l<3;l++)metric+=u[j]*w.g.metric[j][l]*u[l];float tm=1/sqrtf(36*D*D*w.g.m2+metric+react*react),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){float test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.f))*dot(w.g.g[j],w.g.g[l])+test*(adv[l]+react*N[l]));}}
 for(int j=0;j<4;j++){int row=w.pn[j];if(s.mode==2){add(s.num+row,num[j]);add(s.den+row,den[j]);}else{add(s.rhs+row,b[j]);for(int l=0;l<4;l++)perf3_scalar_scatter(r,w,s.M,j,l,a[4*j+l]);}}}
 #ifdef NODALS_SCALAR_DIRECT
 template<int Group=-1,int Pass=-1> RD void element_direct(ScalarRequest s,int e){auto r=s.r;Work w;if(!load(r,e,w)){fail(r.err);return;}float a[16]={},b[4]={};
@@ -93,7 +100,7 @@ for(int q=0;q<(light?4:27);q++){
  }
  k=fmaxf(k,1e-12f);tau=fmaxf(tau,1e-8f);float om=1/tau,nu=r.p.nu,S2=S20,div=div0;
  for(int d=0;d<3;d++)gw[d]=-om*om*gt[d];
- if(bubble){S2=0;div=0;for(int d=0;d<3;d++){div+=gu[d][d];for(int l=0;l<3;l++){float v=gu[d][l]+gu[l][d];S2+=.5f*v*v;}}}float dist=fmaxf(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q],1e-8f),d2=dist*dist,dk=dot(gk,gw),CD=fmaxf(2*.856f*dk/om,1e-10f),a11=sqrtf(k)/(.09f*om*dist),a12=500*nu/(d2*om),a13=4*.856f*k/(CD*d2),a1=fminf(fminf(fmaxf(a11,a12),a13),10.f),a2=fminf(fmaxf(2*a11,a12),10.f),F1=tanhf(a1*a1*a1*a1),F2=tanhf(a2*a2),sk=.85f*F1+1-F1,sw=.5f*F1+.856f*(1-F1),beta=.075f*F1+.0828f*(1-F1),gamma=5.f/9*F1+.44f*(1-F1),nt=.31f*k/fmaxf(.31f*om,(bubble?sqrtf(S2):S0)*F2),pm=bubble?fmaxf(0.f,S2-2.f/3*div*div):pm0,pk=fminf(nt*pm,.9f*k*om),op=gamma*(nt>1e-12f*nu?pk/fmaxf(nt,1e-20f):pm),cross=2*.856f*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmaxf(cross,0.f))*tau,src=beta+fmaxf(-cross,0.f)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09f*om;src=pk;}if(!std::isfinite(nt+react+src)||!(D>0)){fail(r.err);return;}float metric=0;for(int j=0;j<3;j++)for(int l=0;l<3;l++)metric+=u[j]*w.g.metric[j][l]*u[l];float tm=1/sqrtf(36*D*D*w.g.m2+metric+react*react),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){float test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.f))*gg[j][l]+test*(adv[l]+react*N[l]));}}
+ if(bubble){S2=0;div=0;for(int d=0;d<3;d++){div+=gu[d][d];for(int l=0;l<3;l++){float v=gu[d][l]+gu[l][d];S2+=.5f*v*v;}}}float dist=fmaxf(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q],1e-8f),d2=dist*dist,dk=dot(gk,gw),CD=fmaxf(2*.856f*dk/om,1e-10f),a11=sqrtf(k)/(.09f*om*dist),a12=500*nu/(d2*om),a13=4*.856f*k/(CD*d2),a1=fminf(fminf(fmaxf(a11,a12),a13),10.f),a2=fminf(fmaxf(2*a11,a12),10.f),F1=tanhf(a1*a1*a1*a1),F2=tanhf(a2*a2),sk=.85f*F1+1-F1,sw=.5f*F1+.856f*(1-F1),beta=.075f*F1+.0828f*(1-F1),gamma=5.f/9*F1+.44f*(1-F1),nt=.31f*k/fmaxf(.31f*om,(bubble?sqrtf(S2):S0)*F2),pm=bubble?fmaxf(0.f,S2-2.f/3*div*div):pm0,pk=fminf(nt*pm,.9f*k*om),op=gamma*(nt>1e-12f*nu?pk/fmaxf(nt,1e-20f):pm),cross=2*.856f*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmaxf(cross,0.f))*tau,src=beta+fmaxf(-cross,0.f)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09f*om;src=pk;}if(!::lite_math::finite_value(nt+react+src)||!(D>0)){fail(r.err);return;}float metric=0;for(int j=0;j<3;j++)for(int l=0;l<3;l++)metric+=u[j]*w.g.metric[j][l]*u[l];float tm=1/sqrtf(36*D*D*w.g.m2+metric+react*react),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){float test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.f))*gg[j][l]+test*(adv[l]+react*N[l]));}}
 for(int j=0;j<4;j++){int row=w.pn[j];add(s.rhs+row,b[j]);for(int l=0;l<4;l++)perf3_scalar_scatter(r,w,s.M,j,l,a[4*j+l]);}}
 template<int Pass> RD void scalar10(ScalarRequest s,int e){auto r=s.r;Work v10;if(!load(r,e,v10)){fail(r.err);return;}
  Work10 w;convert10(v10,w);s.mode=Pass;constexpr bool light=true,bubble=false,calc9=true;float a[16]={},b[4]={};
@@ -118,7 +125,7 @@ for(int q=0;q<(light?4:27);q++){
  }
  k=fmaxf(k,1e-12f);tau=fmaxf(tau,1e-8f);float om=1/tau,nu=float(r.p.nu),S2=S20,div=div0;
  for(int d=0;d<3;d++)gw[d]=-om*om*gt[d];
-float dist=fmaxf(float(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q]),1e-8f),d2=dist*dist,dk=dot(gk,gw),CD=fmaxf(2*.856f*dk/om,1e-10f),a11=sqrtf(k)/(.09f*om*dist),a12=500*nu/(d2*om),a13=4*.856f*k/(CD*d2),a1=fminf(fminf(fmaxf(a11,a12),a13),10.f),a2=fminf(fmaxf(2*a11,a12),10.f),F1=tanhf(a1*a1*a1*a1),F2=tanhf(a2*a2),sk=.85f*F1+1-F1,sw=.5f*F1+.856f*(1-F1),beta=.075f*F1+.0828f*(1-F1),gamma=5.f/9*F1+.44f*(1-F1),nt=.31f*k/fmaxf(.31f*om,(bubble?sqrtf(S2):S0)*F2),pm=bubble?fmaxf(0.f,S2-2.f/3*div*div):pm0,pk=fminf(nt*pm,.9f*k*om),op=gamma*(nt>1e-12f*nu?pk/fmaxf(nt,1e-20f):pm),cross=2*.856f*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmaxf(cross,0.f))*tau,src=beta+fmaxf(-cross,0.f)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09f*om;src=pk;}if(!std::isfinite(nt+react+src)||!(D>0)){fail(r.err);return;}float metric=0;for(int j=0;j<3;j++)for(int l=0;l<3;l++)metric+=u[j]*w.g.metric[j][l]*u[l];float tm=1/sqrtf(36*D*D*w.g.m2+metric+react*react),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){float test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.f))*gg[j][l]+test*(adv[l]+react*N[l]));}}
+float dist=fmaxf(float(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q]),1e-8f),d2=dist*dist,dk=dot(gk,gw),CD=fmaxf(2*.856f*dk/om,1e-10f),a11=sqrtf(k)/(.09f*om*dist),a12=500*nu/(d2*om),a13=4*.856f*k/(CD*d2),a1=fminf(fminf(fmaxf(a11,a12),a13),10.f),a2=fminf(fmaxf(2*a11,a12),10.f),F1=tanhf(a1*a1*a1*a1),F2=tanhf(a2*a2),sk=.85f*F1+1-F1,sw=.5f*F1+.856f*(1-F1),beta=.075f*F1+.0828f*(1-F1),gamma=5.f/9*F1+.44f*(1-F1),nt=.31f*k/fmaxf(.31f*om,(bubble?sqrtf(S2):S0)*F2),pm=bubble?fmaxf(0.f,S2-2.f/3*div*div):pm0,pk=fminf(nt*pm,.9f*k*om),op=gamma*(nt>1e-12f*nu?pk/fmaxf(nt,1e-20f):pm),cross=2*.856f*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmaxf(cross,0.f))*tau,src=beta+fmaxf(-cross,0.f)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09f*om;src=pk;}if(!::lite_math::finite_value(nt+react+src)||!(D>0)){fail(r.err);return;}float metric=0;for(int j=0;j<3;j++)for(int l=0;l<3;l++)metric+=u[j]*w.g.metric[j][l]*u[l];float tm=1/sqrtf(36*D*D*w.g.m2+metric+react*react),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){float test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.f))*gg[j][l]+test*(adv[l]+react*N[l]));}}
 for(int j=0;j<4;j++){int row=w.pn[j];add(s.rhs+row,b[j]);for(int l=0;l<4;l++)perf3_scalar_scatter(r,v10,s.M,j,l,a[4*j+l]);}}
 
 RK void k10_kernel(int n,ScalarRequest s,const int*ids){RLOOP(n)scalar10<0>(s,ids[i]);}
@@ -158,10 +165,10 @@ RK void bic_p(int n,float*p,const float*r,const float*v,float beta,float omega){
 void bic_device(smp::View<float>A,const float*D,const float*B,float*X,float tol,int cap,int*it,float*rel){int n=A.n;Buf<float>r(n),rhat(n),p(n),v(n),s(n),t(n),ph(n),sh(n),sum(1);RR(smp::assign<float>,n,r.p,B);RR(smp::mv<float>,n,A,X,r.p,-1.f,1.f);RR(smp::assign<float>,n,rhat.p,r.p);float bn=smp::norm(n,r.p,sum),rho0=1,alpha=1,omega=1;*it=0;*rel=bn?1.f:0.f;while(*it<cap&&*rel>tol){float rho=smp::inner(n,rhat.p,r.p,sum);if(!std::isfinite(rho)||fabsf(rho)<1.17549435e-38f)break;RR(bic_p,n,p.p,r.p,v.p,(*it?rho/rho0*alpha/omega:0.f),omega);RR(divdiag,n,ph.p,p.p,D);RR(smp::mv<float>,n,A,ph.p,v.p,1.f,0.f);float den=smp::inner(n,rhat.p,v.p,sum);if(fabsf(den)<1.17549435e-38f)break;alpha=rho/den;RR(smp::assign<float>,n,s.p,r.p);RR(smp::axpy<float>,n,s.p,v.p,-alpha);RR(smp::axpy<float>,n,X,ph.p,alpha);++*it;if(smp::norm(n,s.p,sum)<=tol*bn)break;RR(divdiag,n,sh.p,s.p,D);RR(smp::mv<float>,n,A,sh.p,t.p,1.f,0.f);float tt=smp::inner(n,t.p,t.p,sum);if(tt<1.17549435e-38f)break;omega=smp::inner(n,t.p,s.p,sum)/tt;if(!std::isfinite(omega)||fabsf(omega)<1.17549435e-38f)break;RR(smp::axpy<float>,n,X,sh.p,omega);RR(smp::assign<float>,n,r.p,s.p);RR(smp::axpy<float>,n,r.p,t.p,-omega);*rel=smp::norm(n,r.p,sum)/bn;rho0=rho;}RR(smp::assign<float>,n,r.p,B);RR(smp::mv<float>,n,A,X,r.p,-1.f,1.f);*rel=bn?smp::norm(n,r.p,sum)/bn:0.f;if(!std::isfinite(*rel))throw std::runtime_error("scalar nonfinite residual");}
 void bic(smp::Desc d,const float*diag,const float*rhs,float*x,float tol,int cap,int*it,float*rel){int n=d.n;smp::Mat<float>A(d);Buf<float>X(n,x),B(n,rhs),D(n,diag);bic_device(A.view(),D.p,B.p,X.p,tol,cap,it,rel);X.get(x);}
 }
-extern "C" int rans_flow(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,char*msg,int cap){try{smp::reset_profile();rn::flow(n,ne,c,x,u,nut,k,p,m,v,rhs,w);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_scalar(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,char*msg,int cap){try{smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_bic(smp::Desc m,const float*d,const float*b,float*x,float tol,int cap,int*it,float*rel,char*msg,int sz){try{smp::reset_profile();rn::bic(m,d,b,x,tol,cap,it,rel);return 0;}catch(const std::exception&e){snprintf(msg,sz,"%s",e.what());return 1;}}
-extern "C" int rans_is_cuda(){
+extern "C" LITE_EXPORT int rans_flow(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,char*msg,int cap){try{smp::reset_profile();rn::flow(n,ne,c,x,u,nut,k,p,m,v,rhs,w);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_scalar(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,char*msg,int cap){try{smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_bic(smp::Desc m,const float*d,const float*b,float*x,float tol,int cap,int*it,float*rel,char*msg,int sz){try{smp::reset_profile();rn::bic(m,d,b,x,tol,cap,it,rel);return 0;}catch(const std::exception&e){snprintf(msg,sz,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_is_cuda(){
 #ifdef __CUDACC__
 return 1;
 #else
@@ -169,10 +176,10 @@ return 0;
 #endif
 }
 
-extern "C" float rans_peak_bytes(){return float(smp::peak_bytes);}
+extern "C" LITE_EXPORT float rans_peak_bytes(){return float(smp::peak_bytes);}
 
-extern "C" int rans_flow_variant(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,char*msg,int cap){try{smp::reset_profile();rn::flow(n,ne,c,x,u,nut,k,p,m,v,rhs,w,variant);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_scalar_variant(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,int light,char*msg,int cap){try{smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den,light);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_flow_variant(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,char*msg,int cap){try{smp::reset_profile();rn::flow(n,ne,c,x,u,nut,k,p,m,v,rhs,w,variant);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_scalar_variant(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,int light,char*msg,int cap){try{smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den,light);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 namespace gal {
 #ifdef __CUDACC__
 __global__ void product(int n,tet::CSR a,tet::CSR b,tet::CSR c,int*err){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i>=n)return;
@@ -185,7 +192,7 @@ inline void product(int n,tet::CSR a,tet::CSR b,tet::CSR c,int*err){for(int i=0;
 #endif
 }
 }
-extern "C" int galerkin_product(smp::Desc a,smp::Desc b,smp::Desc c,float*out,char*msg,int cap){try{smp::reset_profile();smp::Mat<float>A(a),B(b),C(c);smp::Buf<int>err(1);
+extern "C" LITE_EXPORT int galerkin_product(smp::Desc a,smp::Desc b,smp::Desc c,float*out,char*msg,int cap){try{smp::reset_profile();smp::Mat<float>A(a),B(b),C(c);smp::Buf<int>err(1);
 #ifdef __CUDACC__
  if(a.n)gal::product<<<(a.n+127)/128,128>>>(a.n,rn::view(A),rn::view(B),rn::view(C),err.p);::ck(cudaGetLastError());
 #else
@@ -369,30 +376,30 @@ struct FlowSpace {
 static std::unique_ptr<FlowSpace> flow_session;
 #include "centroid_tau.hpp"
 }
-extern "C" int rans_flow_advanced(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,int persist,int compact,int rowcomp,int fast,float*nodal,float*times,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_flow_advanced(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,int persist,int compact,int rowcomp,int fast,float*nodal,float*times,char*msg,int cap){try{
  smp::reset_profile();auto t=smp::Clock::now();std::unique_ptr<rn::FlowSpace> local;rn::FlowSpace* f=nullptr;
  if(persist){if(variant==2||compact==2)throw std::runtime_error("static pass cannot use dynamic flow session");if(!rn::flow_session)rn::flow_session=std::make_unique<rn::FlowSpace>(n,ne,c,x,m,compact,variant,fast);f=rn::flow_session.get();if(f->n!=n||f->ne!=ne||f->compact!=compact||f->variant0!=variant||f->fast0!=fast)throw std::runtime_error("flow session shape/mode changed");}
  else{local=std::make_unique<rn::FlowSpace>(n,ne,c,x,m,compact,variant,fast);f=local.get();}sync();times[0]=smp::elapsed(t);f->run(u,nut,k,p,v,rhs,w,variant,rowcomp,fast,nodal,times);return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_flow_g4b(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,int persist,int compact,int rowcomp,int fast,float*nodal,float*times,const smp::Desc*fixed,const float*snb,float*gstats,int nf,const int*free,const int*map,const float*bc,const g4b::HostReduction*red,float*bcstats,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_flow_g4b(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,int persist,int compact,int rowcomp,int fast,float*nodal,float*times,const smp::Desc*fixed,const float*snb,float*gstats,int nf,const int*free,const int*map,const float*bc,const g4b::HostReduction*red,float*bcstats,char*msg,int cap){try{
  if(persist||compact!=1||variant==2||!fixed||!snb)throw std::runtime_error("G4B requires nonpersistent compact optimized flow");
  smp::reset_profile();auto t=smp::Clock::now();rn::FlowSpace f(n,ne,c,x,m,compact,variant,fast);sync();times[0]=smp::elapsed(t);f.run(u,nut,k,p,v,rhs,w,variant,rowcomp,fast,nodal,times,fixed,snb,gstats,nf,free,map,bc,red,bcstats);return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 namespace rn {void perf4_reset_scalar();void perf5_reset_fields();}
-extern "C" void rans_flow_reset(){rn::tau_faces.reset();rn::perf5_reset_fields();rn::pending.reset();rn::flow_session.reset();rn::perf4_reset_scalar();rn::perf4_flow_static.reset();rn::perf3_active=false;rn::perf3_cache.reset();}
-extern "C" float rans_live_bytes(){return float(smp::live_bytes);}
+extern "C" LITE_EXPORT void rans_flow_reset(){rn::tau_faces.reset();rn::perf5_reset_fields();rn::pending.reset();rn::flow_session.reset();rn::perf4_reset_scalar();rn::perf4_flow_static.reset();rn::perf3_active=false;rn::perf3_cache.reset();}
+extern "C" LITE_EXPORT float rans_live_bytes(){return float(smp::live_bytes);}
 
-extern "C" int rans_scalar_packed(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,int light,const int*offsets,int ndist,char*msg,int cap){try{if(!offsets||ndist<=0||offsets[ne]!=ndist)throw std::runtime_error("invalid packed wall distance");smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den,light,offsets,ndist);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_scalar_packed(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,int light,const int*offsets,int ndist,char*msg,int cap){try{if(!offsets||ndist<=0||offsets[ne]!=ndist)throw std::runtime_error("invalid packed wall distance");smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den,light,offsets,ndist);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
-extern "C" int rans_flow_g4c2(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,int persist,int compact,int rowcomp,int fast,float*nodal,float*times,const smp::Desc*fixed,const float*snb,float*gstats,int nf,const int*free,const int*map,const float*bc,const g4b::HostReduction*red,float*bcstats,const float*pressure,float*norms,int audit,char*msg,int cap){try{if(persist||compact!=1||variant==2||!fixed||!pressure||rn::pending)throw std::runtime_error("G4C2 invalid handoff state");smp::reset_profile();auto t=smp::Clock::now();smp::Desc graph[5];std::copy_n(m,5,graph);for(auto&d:graph)d.v=nullptr;rn::FlowSpace f(n,ne,c,x,graph,compact,variant,fast);sync();times[0]=smp::elapsed(t);f.run(u,nut,k,p,v,rhs,w,variant,rowcomp,fast,nodal,times,fixed,snb,gstats,nf,free,map,bc,red,bcstats,pressure,norms,audit);return 0;}catch(const std::exception&e){rn::pending.reset();snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_g4c2_view(smp::DeviceFlow*out){if(!rn::pending)return 1;*out=rn::pending->view();return 0;}
-extern "C" void rans_g4c2_release(){rn::pending.reset();}
+extern "C" LITE_EXPORT int rans_flow_g4c2(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*nut,const float*k,tet::Params p,const smp::Desc*m,float**v,float*rhs,tet::WallState*w,int variant,int persist,int compact,int rowcomp,int fast,float*nodal,float*times,const smp::Desc*fixed,const float*snb,float*gstats,int nf,const int*free,const int*map,const float*bc,const g4b::HostReduction*red,float*bcstats,const float*pressure,float*norms,int audit,char*msg,int cap){try{if(persist||compact!=1||variant==2||!fixed||!pressure||rn::pending)throw std::runtime_error("G4C2 invalid handoff state");smp::reset_profile();auto t=smp::Clock::now();smp::Desc graph[5];std::copy_n(m,5,graph);for(auto&d:graph)d.v=nullptr;rn::FlowSpace f(n,ne,c,x,graph,compact,variant,fast);sync();times[0]=smp::elapsed(t);f.run(u,nut,k,p,v,rhs,w,variant,rowcomp,fast,nodal,times,fixed,snb,gstats,nf,free,map,bc,red,bcstats,pressure,norms,audit);return 0;}catch(const std::exception&e){rn::pending.reset();snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_g4c2_view(smp::DeviceFlow*out){if(!rn::pending)return 1;*out=rn::pending->view();return 0;}
+extern "C" LITE_EXPORT void rans_g4c2_release(){rn::pending.reset();}
 
 // G4D1: one native call owns scalar assembly, restriction and BiCGStab.
 // Geometry/fields and static diffusion are still host inputs. Only the free
 // solution and scalar convergence metadata return in the non-audit path.
 namespace rn {
-RK void scalar_finish(int n,smp::View<float>A,const int*ids,const float*fullrhs,float*rhs,float*diag,int*bad){RLOOP(n){rhs[i]=fullrhs[ids[i]]-rhs[i];float v=0;for(int j=A.r[i];j<A.r[i+1];++j)if(A.c[j]==i)v=A.v[j];diag[i]=v;if(!(v>0&&std::isfinite(v)))tet::fail(bad);}}
+RK void scalar_finish(int n,smp::View<float>A,const int*ids,const float*fullrhs,float*rhs,float*diag,int*bad){RLOOP(n){rhs[i]=fullrhs[ids[i]]-rhs[i];float v=0;for(int j=A.r[i];j<A.r[i+1];++j)if(A.c[j]==i)v=A.v[j];diag[i]=v;if(!(v>0&&::lite_math::finite_value(v)))tet::fail(bad);}}
 
 
 // Each scalar has a different reduced graph. Build its ordering exactly once
@@ -542,13 +549,13 @@ void scalar_fused(int n,int ne,const Cell*c,const V*x,const float*u,const float*
  profile[9]=float(smp::peak_bytes);
 }
 }
-extern "C" int rans_scalar_g4d1(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc graph,int mode,int light,const int*offsets,int ndist,const float*fixed,smp::Desc reduced,const int*free,const int*map,const float*bc,float*y,float tol,int maxit,int*it,float*rel,float*profile,float*auditH,float*auditF,float*auditM,float*auditR,char*msg,int cap){try{smp::reset_profile();rn::scalar_fused(n,ne,c,x,u,k,tau,dist,p,graph,mode,light,offsets,ndist,fixed,reduced,free,map,bc,y,tol,maxit,it,rel,profile,auditH,auditF,auditM,auditR);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_scalar_g4d1(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc graph,int mode,int light,const int*offsets,int ndist,const float*fixed,smp::Desc reduced,const int*free,const int*map,const float*bc,float*y,float tol,int maxit,int*it,float*rel,float*profile,float*auditH,float*auditF,float*auditM,float*auditR,char*msg,int cap){try{smp::reset_profile();rn::scalar_fused(n,ne,c,x,u,k,tau,dist,p,graph,mode,light,offsets,ndist,fixed,reduced,free,map,bc,y,tol,maxit,it,rel,profile,auditH,auditF,auditM,auditR);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
-extern "C" void rans_scalar_profile(float* p){for(int i=0;i<3;i++)p[i]=rn::scalar_profile[i];}
+extern "C" LITE_EXPORT void rans_scalar_profile(float* p){for(int i=0;i<3;i++)p[i]=rn::scalar_profile[i];}
 
-extern "C" int rans_nut_project(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,int light,const int*offsets,int ndist,float*num,float*den,char*msg,int cap){try{smp::reset_profile();rn::nut_project(n,ne,c,x,u,k,tau,dist,p,light,offsets,ndist,num,den);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_nut_project(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,int light,const int*offsets,int ndist,float*num,float*den,char*msg,int cap){try{smp::reset_profile();rn::nut_project(n,ne,c,x,u,k,tau,dist,p,light,offsets,ndist,num,den);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
-extern "C" int rans_scalar_split(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,int light,const int*offsets,int ndist,const int*groups,int nbulk,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_scalar_split(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc m,int mode,float*v,float*rhs,float*num,float*den,int light,const int*offsets,int ndist,const int*groups,int nbulk,char*msg,int cap){try{
 #ifdef NODALS_SCALAR_DIRECT
 if(!groups||nbulk<0||nbulk>ne||(offsets&&(ndist<=0||offsets[ne]!=ndist)))throw std::runtime_error("invalid scalar group or distance array");
 smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den,light,offsets,ndist,nullptr,nullptr,groups,nbulk);return 0;
@@ -556,23 +563,23 @@ smp::reset_profile();rn::scalar(n,ne,c,x,u,k,tau,dist,p,m,mode,v,rhs,num,den,lig
 throw std::runtime_error("scalar split requires direct reconstruction");
 #endif
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" void rans_scalar_split_profile(float*p){p[0]=rn::scalar_split_profile[0];p[1]=rn::scalar_split_profile[1];}
+extern "C" LITE_EXPORT void rans_scalar_split_profile(float*p){p[0]=rn::scalar_split_profile[0];p[1]=rn::scalar_split_profile[1];}
 
 
-extern "C" int rans_perf3_init(int n,int ne,const tet::Cell*c,const tet::V*x,int nnz,const int*rp,const int*ci,int mode,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_perf3_init(int n,int ne,const tet::Cell*c,const tet::V*x,int nnz,const int*rp,const int*ci,int mode,char*msg,int cap){try{
  if(rn::perf3_cache||n<=0||ne<=0||ne>INT_MAX/16||!c||!x||!rp||!ci||nnz<=0||(mode!=1&&mode!=2)||rp[0]!=0||rp[n]!=nnz)throw std::runtime_error("invalid PERF3 cache input or duplicate initialization");
  smp::reset_profile();auto off=rn::perf3_offsets(c,ne);rn::perf3_cache=std::make_unique<rn::Perf3Cache>(n,ne,c,x,nnz,rp,ci,mode,off);rn::perf3_active=true;return 0;
 }catch(const std::exception&e){rn::perf3_active=false;rn::perf3_cache.reset();snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" float rans_perf3_bytes(){return rn::perf3_cache?rn::perf3_cache->bytes():0.f;}
-extern "C" int rans_perf3_enable(int mode){if(mode&&!rn::perf3_cache)return 1;rn::perf3_active=bool(mode);return 0;}
+extern "C" LITE_EXPORT float rans_perf3_bytes(){return rn::perf3_cache?rn::perf3_cache->bytes():0.f;}
+extern "C" LITE_EXPORT int rans_perf3_enable(int mode){if(mode&&!rn::perf3_cache)return 1;rn::perf3_active=bool(mode);return 0;}
 
 
-extern "C" int rans_perf4_static_set(int na,const float*a,int nb,const float*b,int ng,const float*bt,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_perf4_static_set(int na,const float*a,int nb,const float*b,int ng,const float*bt,char*msg,int cap){try{
  if(rn::perf4_flow_static||!rn::perf3_cache||na<=0||nb<=0||ng<=0||!a||!b||!bt)throw std::runtime_error("PERF4 invalid static flow initialization");
  smp::reset_profile();rn::perf4_flow_static=std::make_unique<rn::Perf4FlowStatic>(na,a,nb,b,ng,bt);return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
-extern "C" int rans_perf4_scalar(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc graph,int mode,int light,const int*offsets,int ndist,const float*fixed,smp::Desc reduced,const int*free,const int*map,const float*bc,float*y,float tol,int maxit,int*it,float*rel,float*profile,float*auditH,float*auditF,float*auditM,float*auditR,const int*groups,int nbulk,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_perf4_scalar(int n,int ne,const tet::Cell*c,const tet::V*x,const float*u,const float*k,const float*tau,const float*dist,tet::Params p,smp::Desc graph,int mode,int light,const int*offsets,int ndist,const float*fixed,smp::Desc reduced,const int*free,const int*map,const float*bc,float*y,float tol,int maxit,int*it,float*rel,float*profile,float*auditH,float*auditF,float*auditM,float*auditR,const int*groups,int nbulk,char*msg,int cap){try{
  smp::reset_profile();rn::perf4_scalar_device(n,ne,c,x,u,k,tau,dist,p,graph,mode,light,offsets,ndist,fixed,reduced,free,map,bc,y,tol,maxit,it,rel,profile,auditH,auditF,auditM,auditR,groups,nbulk);return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
@@ -593,7 +600,7 @@ inline P5Flow p5flow_view(){if(!flow_session||!perf4_flow_static)throw std::runt
  ::ck(cudaGetDevice(&d));
 #endif
  return {p5csr(w.A),p5csr(w.D),p5csr(w.G),p5csr(w.C),w.U.p,w.F.p,p5fields?p5fields->P.p:nullptr,d};}
-RK void p5_wall_tau(int n,const WallState*W,const int*rp,const int*fi,const float*wt,const float*den,const int*in,float taui,float*T,int*bad){RLOOP(n){if(in[i])continue; /* retain prescribed nodal inlet tau */if(rp[i]==rp[i+1])continue;float z=0;for(int j=rp[i];j<rp[i+1];j++)z+=wt[j]*logf(fmaxf(W[fi[j]].omega,1e-8f))/3.f;float t=expf(-z/den[i]);if(!(t>0&&std::isfinite(t)))fail(bad);T[i]=t;}}
+RK void p5_wall_tau(int n,const WallState*W,const int*rp,const int*fi,const float*wt,const float*den,const int*in,float taui,float*T,int*bad){RLOOP(n){if(in[i])continue; /* retain prescribed nodal inlet tau */if(rp[i]==rp[i+1])continue;float z=0;for(int j=rp[i];j<rp[i+1];j++)z+=wt[j]*logf(fmaxf(W[fi[j]].omega,1e-8f))/3.f;float t=expf(-z/den[i]);if(!(t>0&&::lite_math::finite_value(t)))fail(bad);T[i]=t;}}
 RK void p5_scalar_bc(int n,const int*map,const float*old,float*bc,int mode,float ki){RLOOP(n)bc[i]=map[i]<0?old[i]:0.f /* preserve spatially varying k and tau data */;}
 RD void p5_count(int*p){
 #ifdef __CUDA_ARCH__
@@ -602,8 +609,8 @@ RD void p5_count(int*p){
  ++*p;
 #endif
 }
-RK void p5_scalar_update(int n,const int*map,const float*x,const float*bc,float*old,float*diff,float*prev,int mode,float ur,int*cnt,int*bad){RLOOP(n){int j=map[i];float v=j>=0?x[j]:bc[i],o=old[i];if(!std::isfinite(v)||!std::isfinite(o)){fail(bad);continue;}if(mode==0){if(v<1e-12f)p5_count(cnt);v=fmaxf(v,1e-12f);}else{if(v<1e-8f)p5_count(cnt);float lo=fmaxf(1e-8f,o/2.f),hi=fminf(1e4f,o*2.f);if(j>=0&&(v<lo||v>hi))p5_count(cnt+1);v=j>=0?fminf(fmaxf(v,lo),hi):bc[i];}diff[i]=v-o;prev[i]=o;old[i]=o+ur*diff[i];if(!std::isfinite(old[i]))fail(bad);}}
-RK void p5_nut_update(int n,const float*num,const float*mass,float*N,float ur,int*bad){RLOOP(n){float a=num[i]/mass[i];N[i]+=ur*(a-N[i]);if(!(std::isfinite(N[i])&&N[i]>=0))fail(bad);}}
+RK void p5_scalar_update(int n,const int*map,const float*x,const float*bc,float*old,float*diff,float*prev,int mode,float ur,int*cnt,int*bad){RLOOP(n){int j=map[i];float v=j>=0?x[j]:bc[i],o=old[i];if(!::lite_math::finite_value(v)||!::lite_math::finite_value(o)){fail(bad);continue;}if(mode==0){if(v<1e-12f)p5_count(cnt);v=fmaxf(v,1e-12f);}else{if(v<1e-8f)p5_count(cnt);float lo=fmaxf(1e-8f,o/2.f),hi=fminf(1e4f,o*2.f);if(j>=0&&(v<lo||v>hi))p5_count(cnt+1);v=j>=0?fminf(fmaxf(v,lo),hi):bc[i];}diff[i]=v-o;prev[i]=o;old[i]=o+ur*diff[i];if(!::lite_math::finite_value(old[i]))fail(bad);}}
+RK void p5_nut_update(int n,const float*num,const float*mass,float*N,float ur,int*bad){RLOOP(n){float a=num[i]/mass[i];N[i]+=ur*(a-N[i]);if(!(::lite_math::finite_value(N[i])&&N[i]>=0))fail(bad);}}
 void p5_resident_scalar(int mode,Params p,float ki,float ur,float tol,int cap,int*it,float*rel,float*change,int*counts,float*profile){
  if(!p5fields||!flow_session||!perf4_scalar_space||mode<0||mode>1||!perf4_scalar_space->red[mode])throw std::runtime_error("PERF5 scalar workspace not initialized");auto&v=*flow_session;auto&w=*perf4_scalar_space;auto&q=*w.red[mode];auto&fs=*p5fields;float*old=mode==0?v.K.p:fs.T.p;std::fill_n(profile,8,0.f);auto t=smp::Clock::now();
  w.F.set(nullptr);w.M.v.set(nullptr);w.err.set(nullptr);q.bad.set(nullptr);fs.bad.set(nullptr);fs.count.set(nullptr);RR(p5_scalar_bc,w.n,q.map.p,old,q.bc.p,mode,ki);RR(gather_vec,q.M.n,q.ids.p,old,q.X.p);sync();profile[0]=smp::elapsed(t);
@@ -630,12 +637,12 @@ void p5_resident_nut(Params p,float ur,float*profile){if(!p5fields||!flow_sessio
  NutRequest r{w.n,w.cells.p,w.points.p,v.U.p,v.K.p,fs.T.p,w.Dist.p,w.Off.p,p,1,w.Num.p,nullptr,w.err.p};r.geo_cache=perf3_cache->geo.p;r.face_cache=perf3_cache->faces.p;r.face_cache_offsets=perf3_cache->offsets.p;if(p10(4)&&r.geo_cache&&(r.light==1||r.light==3)){RR(nut10_kernel,w.ne,r);}else{RR(nut_kernel,w.ne,r);}int bad;w.err.get(&bad);if(bad)throw std::runtime_error("PERF5 resident viscosity projection failed");sync();profile[0]=smp::elapsed(t);t=smp::Clock::now();RR(p5_nut_update,w.n,w.Num.p,fs.mass.p,v.N.p,ur,w.err.p);w.err.get(&bad);if(bad)throw std::runtime_error("PERF5 viscosity update failed");sync();profile[1]=smp::elapsed(t);profile[2]=float(smp::peak_bytes);
 }
 }
-extern "C" int rans_perf5_view(P5Flow*out,char*msg,int cap){try{*out=rn::p5flow_view();return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_perf5_flow(const float*u,const float*nut,const float*k,tet::Params p,tet::WallState*states,float*times,P5Flow*out,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_perf5_view(P5Flow*out,char*msg,int cap){try{*out=rn::p5flow_view();return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_perf5_flow(const float*u,const float*nut,const float*k,tet::Params p,tet::WallState*states,float*times,P5Flow*out,char*msg,int cap){try{
  auto v=rn::p5flow_view();if((!u)!=bool(rn::p5fields)||(!u&&!v.p)|| (u&&(!nut||!k)))throw std::runtime_error("PERF5 invalid field ownership");smp::reset_profile();auto&w=*rn::flow_session;std::fill_n(times,12,0.f);
  w.run(u,nut,k,p,nullptr,nullptr,states,1,-1,w.fast0,nullptr,times,nullptr,nullptr,nullptr,0,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,false,true);*out=rn::p5flow_view();return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_perf5_fields_init(const float*u,const float*p,const float*k,const float*tau,const float*nut,const float*mass,const float*den,const int*rp,const int*fi,const float*weights,int ni,const int*in,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_perf5_fields_init(const float*u,const float*p,const float*k,const float*tau,const float*nut,const float*mass,const float*den,const int*rp,const int*fi,const float*weights,int ni,const int*in,char*msg,int cap){try{
  if(rn::p5fields||!rn::flow_session||!rn::perf4_scalar_space||!rn::perf4_scalar_space->red[0]||!rn::perf4_scalar_space->red[1])throw std::runtime_error("PERF5 requires two host-audited initial cycles");auto&w=*rn::flow_session;int n=w.n;if(rp[0]!=0||rp[n]!=ni||ni<0)throw std::runtime_error("PERF5 invalid wall plan");for(int i=0;i<n;i++)if(!(mass[i]>0)||rp[i]>rp[i+1]||(rp[i+1]>rp[i]&&!(den[i]>0)))throw std::runtime_error("PERF5 invalid lumped mass or wall incidence");for(int i=0;i<ni;i++)if(fi[i]<0||fi[i]>=w.W.n)throw std::runtime_error("PERF5 wall index out of range");
  smp::reset_profile();rn::p5fields=std::make_unique<rn::P5Fields>(n,p,tau,mass,den,rp,fi,weights,ni,in);auto&f9=*rn::p5fields;
  const char*env9=std::getenv("NODALS_S9");f9.kind9=env9?std::atoi(env9):0;
@@ -643,14 +650,14 @@ extern "C" int rans_perf5_fields_init(const float*u,const float*p,const float*k,
  printf("PERF9_SCALAR kind=%d bytes=%d\n",f9.kind9,4*f9.strain9.n);fflush(stdout);
  w.U.set(u);w.K.set(k);w.N.set(nut);sync();return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_perf5_wall(float taui,float*host_tau,char*msg,int cap){try{if(!rn::p5fields)throw std::runtime_error("PERF5 fields missing");auto&fs=*rn::p5fields;auto&w=*rn::flow_session;fs.bad.set(nullptr);if(!rn::tau_faces)RR(rn::p5_wall_tau,w.n,w.W.p,fs.wr.p,fs.wf.p,fs.weights.p,fs.den.p,fs.inlet.p,taui,fs.T.p,fs.bad.p);int bad;fs.bad.get(&bad);if(bad)throw std::runtime_error("PERF5 wall tau failure");if(host_tau)fs.T.get(host_tau);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_perf5_scalar(int mode,tet::Params p,float ki,float ur,float tol,int cap,int*it,float*rel,float*change,int*counts,float*profile,char*msg,int sz){try{smp::reset_profile();rn::p5_resident_scalar(mode,p,ki,ur,tol,cap,it,rel,change,counts,profile);return 0;}catch(const std::exception&e){snprintf(msg,sz,"%s",e.what());return 1;}}
-extern "C" int rans_perf5_nut(tet::Params p,float ur,float*profile,char*msg,int cap){try{smp::reset_profile();rn::p5_resident_nut(p,ur,profile);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int rans_perf5_download(float*u,float*p,float*k,float*tau,float*nut,char*msg,int cap){try{if(!rn::p5fields||!rn::flow_session)throw std::runtime_error("PERF5 fields missing");auto&w=*rn::flow_session;w.U.get(u);rn::p5fields->P.get(p);w.K.get(k);rn::p5fields->T.get(tau);w.N.get(nut);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_perf5_wall(float taui,float*host_tau,char*msg,int cap){try{if(!rn::p5fields)throw std::runtime_error("PERF5 fields missing");auto&fs=*rn::p5fields;auto&w=*rn::flow_session;fs.bad.set(nullptr);if(!rn::tau_faces)RR(rn::p5_wall_tau,w.n,w.W.p,fs.wr.p,fs.wf.p,fs.weights.p,fs.den.p,fs.inlet.p,taui,fs.T.p,fs.bad.p);int bad;fs.bad.get(&bad);if(bad)throw std::runtime_error("PERF5 wall tau failure");if(host_tau)fs.T.get(host_tau);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_perf5_scalar(int mode,tet::Params p,float ki,float ur,float tol,int cap,int*it,float*rel,float*change,int*counts,float*profile,char*msg,int sz){try{smp::reset_profile();rn::p5_resident_scalar(mode,p,ki,ur,tol,cap,it,rel,change,counts,profile);return 0;}catch(const std::exception&e){snprintf(msg,sz,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_perf5_nut(tet::Params p,float ur,float*profile,char*msg,int cap){try{smp::reset_profile();rn::p5_resident_nut(p,ur,profile);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int rans_perf5_download(float*u,float*p,float*k,float*tau,float*nut,char*msg,int cap){try{if(!rn::p5fields||!rn::flow_session)throw std::runtime_error("PERF5 fields missing");auto&w=*rn::flow_session;w.U.get(u);rn::p5fields->P.get(p);w.K.get(k);rn::p5fields->T.get(tau);w.N.get(nut);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
-extern "C" int rans_perf7_fixed(int enabled){if(rn::perf4_scalar_space)return 1;rn::p7fixed=bool(enabled);return 0;}
+extern "C" LITE_EXPORT int rans_perf7_fixed(int enabled){if(rn::perf4_scalar_space)return 1;rn::p7fixed=bool(enabled);return 0;}
 
-extern "C" int rans_p8_reassemble(const smp::Desc*m,const int*uf,const int*fm,const float*bc,tet::Params p,char*msg,int cap){try{
+extern "C" LITE_EXPORT int rans_p8_reassemble(const smp::Desc*m,const int*uf,const int*fm,const float*bc,tet::Params p,char*msg,int cap){try{
  if(!rn::flow_session||!rn::perf4_flow_static||rn::p5fields)throw std::runtime_error("P8E bootstrap state");
  auto&w=*rn::flow_session;
  if(!w.direct){
@@ -666,7 +673,7 @@ extern "C" int rans_p8_reassemble(const smp::Desc*m,const int*uf,const int*fm,co
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 // Called once after production on the final resident fields. Only flow
 // scratch is touched. Normal final-audit assembly clears and rebuilds it.
-extern "C" int rans_probe9(tet::Params p,char*msg,int cap){
+extern "C" LITE_EXPORT int rans_probe9(tet::Params p,char*msg,int cap){
 #ifdef __CUDACC__
  try{
   using namespace rn;
@@ -709,19 +716,19 @@ extern "C" int rans_probe9(tet::Params p,char*msg,int cap){
 static_assert(sizeof(tet::Params)==20 && sizeof(tet::V)==12, "FP32 RANS ABI");
 
 // The A7 sampler consumes current P1 velocity and k only. The rest stays on device.
-extern "C" int ahmed11_wall_inputs(float *u,float *k,char *msg,int cap){
+extern "C" LITE_EXPORT int ahmed11_wall_inputs(float *u,float *k,char *msg,int cap){
  try {
   if(!u||!k||!rn::p5fields||!rn::flow_session)throw std::runtime_error("Missing Ahmed wall inputs");
   auto &v=*rn::flow_session; v.U.get(u); v.K.get(k);
   return 0;
  } catch(const std::exception &e){snprintf(msg,cap,"%s",e.what());return 1;}
 }
-extern "C" int ahmed11_reciprocal_tau(){return 1;}
+extern "C" LITE_EXPORT int ahmed11_reciprocal_tau(){return 1;}
 
 #ifdef NODALS_WALL_SPLIT
 // Recompute the same compact wall states used in production, without matrix
 // assembly or traction scatter. Only valid after a completed resident step.
-extern "C" int ahmed_centroid_snapshot(tet::Params p, int count, tet::WallState* dst, char*msg,int cap){
+extern "C" LITE_EXPORT int ahmed_centroid_snapshot(tet::Params p, int count, tet::WallState* dst, char*msg,int cap){
  try{
   if(!rn::p5fields||!rn::flow_session||!dst)throw std::runtime_error("Centroid snapshot needs resident fields");
   auto& w=*rn::flow_session;

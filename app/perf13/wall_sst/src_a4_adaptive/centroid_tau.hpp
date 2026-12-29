@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 #pragma once
 // Included inside rn after FlowSpace. One entry per PHYSICAL wall face.
 // A face is evaluated at the owner centroid, N_j=1/4 for all four vertices.
@@ -11,7 +18,7 @@ struct TauFacePlan {
  n(np),ne(nt),nfaces(nf),owner(nf,o),index(nf,i),factor(nf,a){}
 };
 static std::unique_ptr<TauFacePlan> tau_faces;
-extern "C" int rans_tau_centroid_setup(int np,int ne,int nf,const int*o,const int*i,
+extern "C" LITE_EXPORT int rans_tau_centroid_setup(int np,int ne,int nf,const int*o,const int*i,
                                       const float*a,char*err,int cap) {
  try {
   if(tau_faces||np<1||ne<1||nf<1||!o||!i||!a)throw std::runtime_error("Invalid centroid tau plan");
@@ -27,12 +34,12 @@ RK void tau_centroid_kernel(int nf,ScalarRequest s,const int*owner,const int*ind
   if(f>=nw||f<wo[e]||f>=wo[e+1]){fail(s.r.err);continue;}
   Cell c=s.r.cells[e];
   const float om=states[f].omega;
-  if(!std::isfinite(om)||om<0){fail(s.r.err);continue;}
+  if(!::lite_math::finite_value(om)||om<0){fail(s.r.err);continue;}
   float nt=0;
   for(int a=0;a<4;a++)nt+=.25f*nut[c.node[a]];
   const float weight=factor[i]*(s.r.p.nu+.5f*nt);
   const float source=.25f*weight/fmaxf(om,1.e-8f);
-  if(!(weight>0)||!std::isfinite(weight)||!std::isfinite(source)){fail(s.r.err);continue;}
+  if(!(weight>0)||!::lite_math::finite_value(weight)||!::lite_math::finite_value(source)){fail(s.r.err);continue;}
   for(int a=0;a<4;a++){
    const int row=c.node[a];add(s.rhs+row,source);
    for(int b=0;b<4;b++){

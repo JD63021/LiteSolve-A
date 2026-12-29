@@ -50,6 +50,9 @@ def supervise(token, command, cooperative=False):
     env.pop("NODALS_GUIDED_STOP_FILE", None)
     if cooperative:
         env["NODALS_GUIDED_STOP_FILE"] = str(token)
+    if sys.platform=="win32":
+        from .windows_job import supervise_native
+        return supervise_native(command,env,token,lambda:requested,cooperative)
     proc = subprocess.Popen(command, start_new_session=True, env=env)
     while True:
         if requested or Path(str(token)+".force").exists() or (token.exists() and not cooperative):

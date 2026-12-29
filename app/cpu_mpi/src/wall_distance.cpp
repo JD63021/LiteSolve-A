@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 #include "tet_element.hpp"
 #include <algorithm>
 #include <vector>
@@ -20,12 +27,12 @@ struct Tree{std::vector<Tri> f;std::vector<Node> nodes;int build(int a,int b){No
 };
 static int distances(const V*x,int ne,const int*e,int nf,const int*faces,double*out,const int*mask,int light,int mode=0){try{if(nf<=0)return 1;Tree t;for(int i=0;i<nf;i++){V a=x[faces[3*i]],b=x[faces[3*i+1]],c=x[faces[3*i+2]];t.f.push_back({a,b,c,mul(add(add(a,b),c),1./3)});}t.build(0,nf);for(int i=0;i<ne;i++)for(int q=0;q<(light&&!mask[i]?4:27);q++){double N[4],w;if(light&&!mask[i])tet::rule_light(q,N,w);else tet::rule(q,N,w,mode);V p{};for(int j=0;j<4;j++)p=add(p,mul(x[e[4*i+j]],N[j]));double best=INFINITY;t.query(0,p,best);out[27*i+q]=sqrt(best);if(!std::isfinite(best)||best<=0)return 2;}return 0;}catch(...){return 3;}}
 
-extern "C" int wall_distances(const V*x,int ne,const int*e,int nf,const int*f,double*out){return distances(x,ne,e,nf,f,out,nullptr,0);}
-extern "C" int wall_distances_light(const V*x,int ne,const int*e,int nf,const int*f,double*out,const int*mask,int light){return distances(x,ne,e,nf,f,out,mask,light);}
+extern "C" LITE_EXPORT int wall_distances(const V*x,int ne,const int*e,int nf,const int*f,double*out){return distances(x,ne,e,nf,f,out,nullptr,0);}
+extern "C" LITE_EXPORT int wall_distances_light(const V*x,int ne,const int*e,int nf,const int*f,double*out,const int*mask,int light){return distances(x,ne,e,nf,f,out,mask,light);}
 
 // Same exact triangle/BVH distance, with read-only shared tree and disjoint output rows.
 // offsets == nullptr retains the legacy 27-wide layout, even for light quadrature.
-extern "C" int wall_distances_parallel_mode(const V*x,int ne,const int*e,int nf,const int*faces,double*out,const int*mask,int light,const int*offsets,int threads,double*timing,int*actual,int mode){
+extern "C" LITE_EXPORT int wall_distances_parallel_mode(const V*x,int ne,const int*e,int nf,const int*faces,double*out,const int*mask,int light,const int*offsets,int threads,double*timing,int*actual,int mode){
  try {
   if(nf<=0||ne<=0||threads<1||(light&&!mask))return 1;
   if(offsets){if(offsets[0]!=0)return 4;for(int i=0;i<ne;i++)if(offsets[i+1]-offsets[i]!=(light&&!mask[i]?4:27))return 4;}
@@ -35,7 +42,7 @@ extern "C" int wall_distances_parallel_mode(const V*x,int ne,const int*e,int nf,
   #pragma omp parallel num_threads(threads) reduction(|:bad)
   {
    #pragma omp single
-   *actual=omp_get_num_threads();
+   { *actual=omp_get_num_threads(); }
    #pragma omp for schedule(dynamic,128)
    for(int i=0;i<ne;i++){
     bool low=light&&!mask[i];int base=offsets?offsets[i]:27*i;
@@ -46,5 +53,5 @@ extern "C" int wall_distances_parallel_mode(const V*x,int ne,const int*e,int nf,
  }catch(...){return 3;}
 }
 
-extern "C" int wall_distances_light_mode(const V*x,int ne,const int*e,int nf,const int*f,double*out,const int*mask,int light,int mode){return distances(x,ne,e,nf,f,out,mask,light,mode);}
-extern "C" int wall_distances_parallel(const V*x,int ne,const int*e,int nf,const int*f,double*out,const int*mask,int light,const int*offsets,int threads,double*timing,int*actual){return wall_distances_parallel_mode(x,ne,e,nf,f,out,mask,light,offsets,threads,timing,actual,0);}
+extern "C" LITE_EXPORT int wall_distances_light_mode(const V*x,int ne,const int*e,int nf,const int*f,double*out,const int*mask,int light,int mode){return distances(x,ne,e,nf,f,out,mask,light,mode);}
+extern "C" LITE_EXPORT int wall_distances_parallel(const V*x,int ne,const int*e,int nf,const int*f,double*out,const int*mask,int light,const int*offsets,int threads,double*timing,int*actual){return wall_distances_parallel_mode(x,ne,e,nf,f,out,mask,light,offsets,threads,timing,actual,0);}

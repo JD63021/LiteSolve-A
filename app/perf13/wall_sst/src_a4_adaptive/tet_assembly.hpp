@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 #pragma once
 #include "tet_element.hpp"
 #include <vector>
@@ -26,7 +33,7 @@ AD void add(float* p,float v){
 #endif
 }
 AD int lookup(CSR m,int i,int j){int l=m.row[i],r=m.row[i+1];while(l<r){int t=(l+r)/2;if(m.col[t]<j)l=t+1;else r=t;}return l<m.row[i+1]&&m.col[l]==j?l:-1;}
-AD void scatter(CSR m,int i,int j,float v,int* err){int s=lookup(m,i,j);if(s<0||!std::isfinite(v)){fail(err);return;}add(m.val+s,v);}
+AD void scatter(CSR m,int i,int j,float v,int* err){int s=lookup(m,i,j);if(s<0||!::lite_math::finite_value(v)){fail(err);return;}add(m.val+s,v);}
 #include "dcc_map.hpp"
 struct Work {Geo g; Face f[4];int nf,opp[4],id[12],pn[4];float u[12],nut[4],k[4];int slot[16];int element;};
 // Isolated wall-state hook. This file is inserted into namespace tet in a separate source copy.
@@ -47,7 +54,7 @@ AD WallState a4_wall_state(Request r,const Work& w,int e,int f){
  return wallstate(w.g,w.f,w.nf,f,w.u,w.k,p);
 }
 static_assert(sizeof(WallState)==8*sizeof(float),"Adaptive state ABI mismatch");
-extern "C" int rans_a4_adaptive_set(int ni,const int* idx,int ns,const WallState* s){
+extern "C" LITE_EXPORT int rans_a4_adaptive_set(int ni,const int* idx,int ns,const WallState* s){
  if(ni<=0||ns<=0||!idx||!s)return -1;
 #ifdef __CUDACC__
  static int* di=nullptr;static WallState* ds=nullptr;static int nold=0,sold=0;
@@ -90,7 +97,7 @@ AD void scatter_local(Request r,const Work&w,CSR m,int i,int j,int row,int col,i
  if(!r.fast_interior){scatter(m,row,col,v,r.err);return;}
  int p=w.pn[i],width=r.C.row[p+1]-r.C.row[p],off=w.slot[4*i+j];if(off<0){fail(r.err);return;}
  int k=m.row[row]+component*width+off;
- if(k>=m.row[row+1]||m.col[k]!=col||!std::isfinite(v)){fail(r.err);return;}
+ if(k>=m.row[row+1]||m.col[k]!=col||!::lite_math::finite_value(v)){fail(r.err);return;}
  if(r.ma8){
   if(m.val==r.A.val)k=r.ma8[k];
   else if(m.val==r.D.val)k=r.md8[k];
@@ -113,11 +120,11 @@ AD void store(Request r,const Work& w,int t,float v){
  int k=t-288,i=k/4,j=k%4;scatter_local(r,w,r.C,i,j,w.pn[i],w.pn[j],0,v);
 }
 #ifndef NODALS_WALL_SPLIT
-AD void wall(Request r,const Work& w,int e,int f){auto F=w.f[f];auto s=a4_wall_state(r,w,e,f);if(r.states)r.states[r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f]]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];float rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];float v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
+AD void wall(Request r,const Work& w,int e,int f){auto F=w.f[f];auto s=a4_wall_state(r,w,e,f);if(r.states)r.states[r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f]]=s;if(!::lite_math::finite_value(s.beta)||!::lite_math::finite_value(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];float rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];float v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
 #else
 AD int wall_state_index(Request r,const Work&w,int e,int f){return r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f];}
-AD WallState wall_evaluate(Request r,const Work&w,int e,int f){auto s=a4_wall_state(r,w,e,f);if(r.states)r.states[wall_state_index(r,w,e,f)]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega))fail(r.err);return s;}
-AD void wall_apply(Request r,const Work&w,int f,WallState s){auto F=w.f[f];if(!std::isfinite(s.beta)||!std::isfinite(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];float rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];float v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
+AD WallState wall_evaluate(Request r,const Work&w,int e,int f){auto s=a4_wall_state(r,w,e,f);if(r.states)r.states[wall_state_index(r,w,e,f)]=s;if(!::lite_math::finite_value(s.beta)||!::lite_math::finite_value(s.omega))fail(r.err);return s;}
+AD void wall_apply(Request r,const Work&w,int f,WallState s){auto F=w.f[f];if(!::lite_math::finite_value(s.beta)||!::lite_math::finite_value(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];float rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];float v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
 AD void wall(Request r,const Work&w,int e,int f){wall_apply(r,w,f,wall_evaluate(r,w,e,f));}
 AD bool wall_split_active(Request r){return r.variant==1&&r.fast_interior>=2&&r.p.bf&&r.cross_mode==0&&r.states;}
 AD void wall_state_cell(Request r,int e){Work w;if(!load(r,e,w)){fail(r.err);return;}for(int f=0;f<w.nf;f++)wall_evaluate(r,w,e,f);}
@@ -138,7 +145,7 @@ AD bool bulk_prep(Request r,const Work&w,int q,BulkQuad&z){
  z={};rule_light(q,z.N,z.w);z.w*=w.g.vol;V wind{},gn{};z.nu=r.p.nu;
  for(int i=0;i<4;i++){z.nu+=w.nut[i]*z.N[i];for(int a=0;a<3;a++){wind[a]+=z.N[i]*w.u[4*a+i];gn[a]+=w.nut[i]*w.g.g[i][a];}}
  float m=36*z.nu*z.nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)m+=wind[a]*w.g.metric[a][b]*wind[b];z.tm=1/sqrtf(m);z.tc=1/(z.tm*w.g.g2);
- if(!(z.nu>0)||!std::isfinite(z.tm)||!std::isfinite(z.tc))return false;
+ if(!(z.nu>0)||!::lite_math::finite_value(z.tm)||!::lite_math::finite_value(z.tc))return false;
  for(int j=0;j<4;j++){auto g=w.g.g[j];z.adv[j]=dot(wind,g);float v=z.adv[j]-dot(gn,g);for(int b=0;b<3;b++)for(int a=0;a<3;a++)z.strong[4*b+j][a]=(a==b?v:0.f)-gn[b]*g[a]+2.f/3*gn[a]*g[b];}
  return true;
 }
@@ -158,7 +165,7 @@ AD bool moment_q(Request r,const Work&w,int q,MomentQuad&z){
  float N[4],wt;rule_light(q,N,wt);V wind{};float nu=r.p.nu;
  for(int i=0;i<4;i++){nu+=N[i]*w.nut[i];for(int a=0;a<3;a++)wind[a]+=N[i]*w.u[4*a+i];}
  float m=36*nu*nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)m+=wind[a]*w.g.metric[a][b]*wind[b];
- float tm=1/sqrtf(m),tc=1/(tm*w.g.g2);if(!(nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;
+ float tm=1/sqrtf(m),tc=1/(tm*w.g.g2);if(!(nu>0)||!::lite_math::finite_value(tm)||!::lite_math::finite_value(tc))return false;
  z.tm=wt*w.g.vol*tm;z.tc=wt*w.g.vol*tc;for(int j=0;j<4;j++)z.adv[j]=dot(wind,w.g.g[j]);return true;
 }
 AD void moment_pair(const Work&w,const MomentQuad*z,MomentData&m,int k){
@@ -225,7 +232,7 @@ __global__ void bulk8(Request r,const int*ids,int n){
 
 // Compute block destinations from validated component-major CSR stripes.
 template<bool exclusive> AD void emit9(float*dst,float v,int*bad){
- if(!std::isfinite(v)){fail(bad);return;}
+ if(!::lite_math::finite_value(v)){fail(bad);return;}
  if(v!=0){if(exclusive)*dst+=v;else add(dst,v);}
 }
 AD int entry9(int i,int j,int b){
@@ -371,7 +378,7 @@ AD bool moment_q10(Request r,const Work10&w,int q,MomentQuad10&z){
  float N[4],wt;rule_light10(q,N,wt);V10 wind{};float nu=float(r.p.nu);
  for(int i=0;i<4;i++){nu+=N[i]*w.nut[i];for(int a=0;a<3;a++)wind[a]+=N[i]*w.u[4*a+i];}
  float m=36*nu*nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)m+=wind[a]*w.g.metric[a][b]*wind[b];
- float tm=1/sqrtf(m),tc=1/(tm*w.g.g2);if(!(nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;
+ float tm=1/sqrtf(m),tc=1/(tm*w.g.g2);if(!(nu>0)||!::lite_math::finite_value(tm)||!::lite_math::finite_value(tc))return false;
  z.tm=wt*w.g.vol*tm;z.tc=wt*w.g.vol*tc;for(int j=0;j<4;j++)z.adv[j]=dot(wind,w.g.g[j]);return true;
 }
 AD void moment_pair10(const Work10&w,const MomentQuad10*z,MomentData10&m,int k){

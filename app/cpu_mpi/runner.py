@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One GUI child process prepares the mesh and launches the MPI ranks."""
 import argparse
-import fcntl
+from lite_runtime import WINDOWS, build_lock, mpi_executable, run_build
 import json
 import math
 import os
@@ -18,8 +18,10 @@ LIB = HERE / "build/cpu_mpi"
 
 def ensure_worker():
     LIB.mkdir(parents=True,exist_ok=True)
-    with (LIB / ".build.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with build_lock(LIB / ".build.lock"):
+        if WINDOWS:
+            run_build("cpu")
+            return
         targets = [LIB / "nodals_mpi", LIB / "libdistance.so"]
         latest = max(f.stat().st_mtime_ns for d in ("mpi","src") for f in (HERE/d).iterdir()
                      if f.suffix in (".hpp",".cpp",".inc",".sh"))
@@ -41,16 +43,17 @@ def load_case(path, cores):
                     amg_backend="distributed_sa")
     for key, value in required.items():
         if cfg.get(key) != value:
-            raise ValueError(f"Prepare a steady CPU MPI SIMPLE benchmark again ({key})")
-    if cfg.get("restart_checkpoint") or "inlet_speed" in cfg or not cfg.get("benchmark_spec"):
-        raise ValueError("Use the prepared benchmark mesh and inlet trace")
+            raise ValueError(f"Prepare the steady CPU MPI SIMPLE case again ({key})")
+    general=cfg.get('case_kind')=='general_rans'
+    if cfg.get("restart_checkpoint") or "inlet_speed" in cfg or general==bool(cfg.get("benchmark_spec")):
+        raise ValueError("Use a prepared custom or benchmark mesh and its inlet trace")
     if not 1 <= cores <= physical_cores() or cfg["ranks"] != cores or cfg["cpu_threads"] != cores:
         raise ValueError("CPU allocation changed. Choose the core count and prepare again.")
     for key in ("mesh","output"):
         cfg[key] = str((path.parent / Path(cfg[key]).expanduser()).resolve())
     for bc in cfg["boundaries"].values():
         if bc["type"]=="pressure_outlet" and float(bc.get("pressure_Pa",0))!=0:
-            raise ValueError("MPI benchmarks require a zero-pressure outlet")
+            raise ValueError("CPU MPI requires zero outlet traction")
         if bc["type"]=="velocity_inlet":
             if not (math.isclose(bc["k"],cfg["inlet_k"]) and
                     math.isclose(1./bc["omega"],cfg["inlet_tau"])):
@@ -66,10 +69,14 @@ def main():
     p.add_argument("--cores",required=True,type=int)
     a=p.parse_args()
     cfg=load_case(a.case,a.cores)
-    executable=shutil.which(os.environ.get("MPIEXEC","mpiexec"))
+    executable=mpi_executable()
     if not executable:
+        if WINDOWS: raise RuntimeError("Microsoft MPI launcher missing. Close LiteSolve-A and run Repair-CPU.cmd in the app folder.")
         raise RuntimeError("MPI launcher missing. Install openmpi-bin and libopenmpi-dev.")
-    if "MPIEXEC_FLAGS" not in os.environ:
+    if WINDOWS:
+        os.environ["MPIEXEC"]=executable
+        os.environ.setdefault("MPIEXEC_FLAGS","")
+    elif "MPIEXEC_FLAGS" not in os.environ:
         version=subprocess.run([executable,"--version"],stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT,text=True,timeout=10).stdout.lower()
         if "open mpi" in version or "openrte" in version or "open-mpi" in executable:

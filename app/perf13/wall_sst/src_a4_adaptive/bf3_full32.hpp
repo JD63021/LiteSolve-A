@@ -33,7 +33,7 @@ AD bool lr_quad(Request r,const Work&w,const LRData&d,int q,LRQuad&z){
    for(int l=0;l<3;l++){b.grad[l]+=27*z.N[s]*z.N[t]*w.g.g[p][l];hn[l]+=h*(gs[l]*dt+gt[l]*ds);}}
   float alpha=0.f;for(int l=0;l<12;l++)alpha+=d.coeff[f][l]*w.u[l];for(int a=0;a<3;a++){wind[a]+=alpha*b.val*F.n[a];b.strong[a]=F.n[a]*lap+hn[a]/3;}
  }
- float metric=36*z.nu*z.nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)metric+=wind[a]*w.g.metric[a][b]*wind[b];float tm=1/sqrtf(metric),tc=1/(tm*w.g.g2);if(!(z.nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;z.tm=z.w*tm;z.tc=z.w*tc;
+ float metric=36*z.nu*z.nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)metric+=wind[a]*w.g.metric[a][b]*wind[b];float tm=1/sqrtf(metric),tc=1/(tm*w.g.g2);if(!(z.nu>0)||!::lite_math::finite_value(tm)||!::lite_math::finite_value(tc))return false;z.tm=z.w*tm;z.tc=z.w*tc;
  for(int i=0;i<4;i++)z.adv[i]=dot(wind,w.g.g[i]);
  for(int f=0;f<w.nf;f++){auto &b=z.b[f];V n=w.f[f].n;float gn_g=dot(gn,b.grad),gn_n=dot(gn,n),div=dot(n,b.grad);b.adv=dot(wind,b.grad);for(int a=0;a<3;a++)b.strong[a]=n[a]*(b.adv-gn_g)-gn_n*b.grad[a]-z.nu*b.strong[a]+2.f/3*gn[a]*div;}
  return true;

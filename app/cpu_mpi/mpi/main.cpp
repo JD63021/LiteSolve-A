@@ -3,7 +3,12 @@
 #include <fstream>
 #include <filesystem>
 #include <sstream>
+#ifdef _WIN32
+void lite_working_set(long long&,long long&);
+std::string lite_worker_directory();
+#else
 #include <sys/resource.h>
+#endif
 
 namespace dist {
 struct Record {
@@ -75,11 +80,11 @@ void snapshot(const Mesh& h,const std::string& dir,int it) {
     MPI_Type_free(&field);
     if(!rank) {
         std::string path=dir+"/state"+std::to_string(it);
-        std::ofstream file(path+".tmp",std::ios::binary);
+        std::ofstream file(std::filesystem::u8path(path+".tmp"),std::ios::binary);
         file.exceptions(std::ios::failbit|std::ios::badbit);
         file.write(reinterpret_cast<const char*>(all.data()),all.size()*sizeof(Fields));
         file.close();
-        std::filesystem::rename(path+".tmp",path);
+        std::filesystem::rename(std::filesystem::u8path(path+".tmp"),std::filesystem::u8path(path));
     }
 }
 
@@ -88,6 +93,10 @@ void snapshot(const Mesh& h,const std::string& dir,int it) {
 void memory_sample(const char* phase) {
     MPI_Barrier(MPI_COMM_WORLD);
     long long rss=-1,pss=-1;
+#ifdef _WIN32
+    long long peak=-1;
+    lite_working_set(rss,peak);
+#else
     std::string line;
     std::ifstream in("/proc/self/smaps_rollup");
     while(std::getline(in,line)) {
@@ -104,6 +113,7 @@ void memory_sample(const char* phase) {
     long long peak=usage.ru_maxrss;
 #ifdef __APPLE__
     peak/=1024;
+#endif
 #endif
     // Rank peaks may occur at different times. Report their sum separately.
     long long local[]={rss,pss,peak,rss<0,pss<0},total[5]{},largest=0;
@@ -162,7 +172,7 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int in
     double start=MPI_Wtime();
     Mesh h;
     Options cfg;
-    std::ifstream config(dir+"/config");
+    std::ifstream config(std::filesystem::u8path(dir+"/config"));
     cfg.read(config,h.physics);
     h.input(dir+"/rank"+std::to_string(rank),cfg.local);
     Simple solver;
@@ -299,9 +309,15 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int in
         log.put("vtu",int(vtu));
         log.put("converged",int(converged));
         if(last) {
+#ifdef _WIN32
+            long long current,peak;
+            lite_working_set(current,peak);
+            log.put("max_rank_rss_kib",global(double(peak),MPI_MAX));
+#else
             struct rusage usage{};
             getrusage(RUSAGE_SELF,&usage);
             log.put("max_rank_rss_kib",global(usage.ru_maxrss,MPI_MAX));
+#endif
         }
         log.finish();
         if(last) break;
@@ -342,7 +358,12 @@ int main(int argc,char** argv) {
         }
         dist::require(!auto_indices || dist::compact_amg(mode),
                       "automatic packed indices require compact, schur or mixed");
-        dist::run(argv[1],memory,mode,profile,interp_max,auto_indices,batch_dots);
+#ifdef _WIN32
+        const auto directory=lite_worker_directory();
+#else
+        const std::string directory=argv[1];
+#endif
+        dist::run(directory,memory,mode,profile,interp_max,auto_indices,batch_dots);
     } catch(const std::exception& e) {
         std::cerr<<"NodalS MPI rank "<<dist::rank<<": "<<e.what()<<std::endl;
         MPI_Abort(MPI_COMM_WORLD,1);

@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 // FP64 right-preconditioned BiCGSTAB; fixed forward multicolour GS.
 #include <algorithm>
 #include <cmath>
@@ -82,16 +89,16 @@ static void validate(int n,int nz,const int*rp,const int*ci,const double*a,const
 }
 }
 // Host-side greedy colouring of a symmetric structural graph.
-extern "C" int a4_fgs_color(int n,const int*rp,const int*ci,int*color){try{std::fill(color,color+n,-1);std::vector<int>mark(n,-1);int nc=0;for(int i=0;i<n;i++){for(int j=rp[i];j<rp[i+1];++j){int k=ci[j];if(k<0||k>=n)return -1;if(color[k]>=0)mark[color[k]]=i;}int c=0;while(c<nc&&mark[c]==i)++c;if(c==nc)++nc;color[i]=c;}for(int i=0;i<n;i++)for(int j=rp[i];j<rp[i+1];++j)if(ci[j]!=i&&color[ci[j]]==color[i])return -2;return nc;}catch(...){return -3;}}
-extern "C" int a4_fgs_is_cuda(){
+extern "C" LITE_EXPORT int a4_fgs_color(int n,const int*rp,const int*ci,int*color){try{std::fill(color,color+n,-1);std::vector<int>mark(n,-1);int nc=0;for(int i=0;i<n;i++){for(int j=rp[i];j<rp[i+1];++j){int k=ci[j];if(k<0||k>=n)return -1;if(color[k]>=0)mark[color[k]]=i;}int c=0;while(c<nc&&mark[c]==i)++c;if(c==nc)++nc;color[i]=c;}for(int i=0;i<n;i++)for(int j=rp[i];j<rp[i+1];++j)if(ci[j]!=i&&color[ci[j]]==color[i])return -2;return nc;}catch(...){return -3;}}
+extern "C" LITE_EXPORT int a4_fgs_is_cuda(){
 #ifdef __CUDACC__
  return 1;
 #else
  return 0;
 #endif
 }
-extern "C" int a4_fgs_apply(int n,int nz,const int*rp,const int*ci,const double*a,const double*inv,int nc,const int*off,const int*ids,int sweeps,const double*b,double*x,char*msg,int len){try{fg::validate(n,nz,rp,ci,a,inv,nc,off,ids,sweeps);fg::Matrix A(n,nz,rp,ci,a,inv,nc,off,ids);fg::B<double>B(n,b),X(n);A.pre(B.p,X.p,sweeps);X.get(x);return 0;}catch(const std::exception&e){snprintf(msg,len,"%s",e.what());return 1;}}
-extern "C" int a4_fgs_bic(int n,int nz,const int*rp,const int*ci,const double*a,const double*inv,int nc,const int*off,const int*ids,int sweeps,const double*b,double*x,double tol,int cap,int*its,double*rel,int*breakdown,char*msg,int len){try{
+extern "C" LITE_EXPORT int a4_fgs_apply(int n,int nz,const int*rp,const int*ci,const double*a,const double*inv,int nc,const int*off,const int*ids,int sweeps,const double*b,double*x,char*msg,int len){try{fg::validate(n,nz,rp,ci,a,inv,nc,off,ids,sweeps);fg::Matrix A(n,nz,rp,ci,a,inv,nc,off,ids);fg::B<double>B(n,b),X(n);A.pre(B.p,X.p,sweeps);X.get(x);return 0;}catch(const std::exception&e){snprintf(msg,len,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int a4_fgs_bic(int n,int nz,const int*rp,const int*ci,const double*a,const double*inv,int nc,const int*off,const int*ids,int sweeps,const double*b,double*x,double tol,int cap,int*its,double*rel,int*breakdown,char*msg,int len){try{
  using namespace fg;validate(n,nz,rp,ci,a,inv,nc,off,ids,sweeps);if(!(tol>0&&tol<1&&cap>0))throw std::runtime_error("invalid scalar tolerance/cap");Matrix A(n,nz,rp,ci,a,inv,nc,off,ids);Blas bl;B<double>X(n,x),F(n,b),r(n),rh(n),p(n),v(n),s(n),t(n),ph(n),sh(n);
  LAUNCH(copy,n,r.p,F.p);A.product(X.p,r.p,1);LAUNCH(copy,n,rh.p,r.p);double bn=bl.norm(n,r.p),rho0=1,alpha=1,omega=1;*its=0;*rel=bn?1.:0.;*breakdown=0;
  if(!std::isfinite(bn))throw std::runtime_error("nonfinite initial residual");

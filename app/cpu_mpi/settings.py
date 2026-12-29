@@ -7,6 +7,13 @@ from pathlib import Path
 
 def physical_cores():
     """Count distinct physical cores in this process's Linux CPU affinity."""
+    if os.name == 'nt':
+        import psutil
+        try:
+            logical=len(psutil.Process().cpu_affinity())
+        except (AttributeError, OSError, psutil.Error):
+            logical=os.cpu_count() or 1
+        return max(1, min(256,logical,psutil.cpu_count(logical=False) or logical))
     try:
         allowed = os.sched_getaffinity(0)
     except (AttributeError, OSError):

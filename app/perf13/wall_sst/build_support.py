@@ -20,6 +20,19 @@ def compile_if_changed(output,cmd,deps):
 
 def prepare(cfg,casefile):
     BUILD.mkdir(exist_ok=True)
+    if sys.platform == 'win32':
+        from lite_runtime import run_build
+        if cfg.get('wall_profile')!='split' or cfg.get('scalar_reconstruction')!='direct':
+            raise ValueError('Windows PERF13 requires the bundled split wall, direct scalar variant.')
+        os.environ['NODALS_BF3_MOMENTS']='full32_wall_split'
+        run_build('gpu',os.environ['CUDA_ARCH'])
+        from a4_adaptive import ensure_native_variant
+        ensure_native_variant('gpu')
+        # Preserve the same native wall and CPU/GPU assembly checks as Linux.
+        subprocess.run([str(BUILD/'audit_wall_mode_tau.exe')],cwd=ROOT,check=True)
+        subprocess.run([sys.executable,str(ROOT/'AUDIT_TAU.py'),str(casefile)],
+                       cwd=ROOT,check=True)
+        return
     cxx=os.environ.get('CXX','g++');nvcc=os.environ.get('NVCC','nvcc');arch=os.environ.get('CUDA_ARCH','sm_86')
     common=[cxx,'-std=c++17','-O3','-shared','-fPIC']
     gpu=[nvcc,'-std=c++17','-O3','-arch='+arch,'-x','cu','-shared','-Xcompiler=-fPIC']

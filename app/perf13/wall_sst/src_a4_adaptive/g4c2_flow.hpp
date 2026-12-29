@@ -12,7 +12,7 @@ struct Handoff {
 static std::unique_ptr<Handoff> pending;
 RK void gather_blocks(int n,const int*ids,const float*src,float*dst){RLOOP(n)for(int j=0;j<9;++j)dst[9*i+j]=src[9*ids[i]+j];}
 RK void gather_vec(int n,const int*ids,const float*src,float*dst){RLOOP(n)dst[i]=src[ids[i]];}
-RK void gather_diag(int n,const int*ids,smp::View<float>A,float*dst,int*bad){RLOOP(n){int r=ids[i];float v=0;for(int k=A.r[r];k<A.r[r+1];++k)if(A.c[k]==r)v=A.v[k];dst[i]=v;if(!(v>0&&std::isfinite(v)))tet::fail(bad);}}
+RK void gather_diag(int n,const int*ids,smp::View<float>A,float*dst,int*bad){RLOOP(n){int r=ids[i];float v=0;for(int k=A.r[r];k<A.r[r+1];++k)if(A.c[k]==r)v=A.v[k];dst[i]=v;if(!(v>0&&::lite_math::finite_value(v)))tet::fail(bad);}}
 RK void rhs_bc(int n,const int*ids,const float*src,float*dst){RLOOP(n)dst[i]=(src?src[ids[i]]:0)-dst[i];}
 inline void handoff_flow(smp::Mat<float>&A,smp::Mat<float>&D,smp::Mat<float>&G,smp::Mat<float>&C,Buf<float>&U,Buf<float>&F,Buf<float>&nb,int nf,const int*free,const int*map,const float*bc,const g4b::HostReduction*red,const float*p,float*norms,float*stats,bool audit){
  if(pending||nf<=0||nf%3||nf>A.n||nf>INT_MAX/6||!red||!p)throw std::runtime_error("G4C2 invalid or outstanding handoff");

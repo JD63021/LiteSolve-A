@@ -1,15 +1,24 @@
 """M6G2: host-only CSR layout and low-temporary graph utilities."""
-import resource
+import sys
+if sys.platform != "win32":
+    import resource
 import numpy as np
 from scipy.sparse import csr_matrix
 
 def rss():
+    if sys.platform == "win32":
+        import psutil
+        return psutil.Process().memory_info().rss
     with open('/proc/self/status') as f:
         for line in f:
             if line.startswith('VmRSS:'): return int(line.split()[1])*1024
     return 0
 
 def sample():
+    if sys.platform == "win32":
+        import psutil
+        mem=psutil.Process().memory_info()
+        return dict(rss_bytes=mem.rss,hwm_bytes=mem.peak_wset)
     return dict(rss_bytes=rss(), hwm_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024)
 
 def values_like(g, data=None):

@@ -1,0 +1,48 @@
+LiteSolve-A for Windows x64    |    PERF10 GPU update
+
+PERF10 is included in this Windows branch. Run Setup-Windows.cmd first.
+Use Repair-GPU.cmd to check CUDA after a driver or toolkit change.
+PERF10 and PERF13 build into separate folders.
+
+1. Double-click Build-PERF10.cmd to build for GPU 0. It uses the existing
+   Python environment, Visual Studio C++ tools and CUDA Toolkit. It checks
+   the DLL exports, wall state dispatch and a small eight-unknown FGMRES
+   system against its known solution. Keep windows-perf10.log if it fails.
+   The checks do not start a benchmark. The GUI can also build on first use.
+
+2. Open LiteSolve-A.cmd or LiteSolve-A.exe. Select GPU PERF10 SIMPLE
+   in the launcher and choose one of the six steady RANS benchmarks.
+   Keep the same geometry, inlet, mesh and convergence criteria when
+   comparing with PERF13. In Physics & solver, select the GPU index
+   shown by nvidia-smi. Use 0 on a single-GPU machine.
+
+3. Choose Prepare editable case after changing the solver. A change of
+   solver alone does not require remeshing. The new run starts from mesh
+   initial conditions and writes to a new solution_perf10_simple_* folder.
+   Confirm resident_engine is perf10 in case.json. The live viewer uses
+   completed checkpoints. The VTU files are available for ParaView.
+
+4. For coupled flow, select GPU PERF10 FGMRES + SIMPLE. Set the relative
+   tolerance, iteration limit and restart length in Physics & solver.
+   Prepare again. The first two iterations use SIMPLE. FGMRES then
+   solves the coupled velocity-pressure system with SIMPLE as the
+   preconditioner. History includes fgmres_iterations and
+   fgmres_true_relative. Results use solution_perf10_fgmres_* folders.
+   Longer restarts store more vectors on the GPU. If VRAM is tight,
+   begin with SIMPLE or shorten the restart length before preparing.
+
+PERF10 retains FP64 global fields and matrices with selected FP32 bulk
+and wall kernels. It uses invariant Bazilevs stabilization, symmetric
+degree-6 wall quadrature and centroid k-tau SST. The standard GPU settings
+are two momentum sweeps, two k sweeps, two tau sweeps and pressure PCG
+relative tolerance 0.1 with a 20-iteration cap. The MPI controls apply to
+CPU MPI only. PERF13 retains its own FP32 path and numerical settings.
+
+The build directory is app/perf10/wall_sst/build. The compiler targets
+the selected GPU. On the RTX 2070 the expected target is sm_75.
+On Windows, the NVIDIA display driver may omit per-process VRAM data.
+If a case stops, inspect run.log in its own result folder.
+Check-Windows.cmd offers separate menu and case preparation checks.
+
+This is a Windows source beta. Windows CUDA compilation and numerical
+performance still require local verification. See licenses/PROVENANCE.md.

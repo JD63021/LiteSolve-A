@@ -1,4 +1,6 @@
 """M6G3 CPU-only CSR operations. Native CSR values use FP32."""
+import os as _os
+_windows = _os.name == "nt"
 import ctypes as ct
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +19,7 @@ class HostOps:
  def __init__(self,threads):
   self.threads=int(threads)
   if not 1<=self.threads<=256:raise ValueError('host_threads must be 1..256')
-  self.lib=ct.CDLL(str(Path(__file__).resolve().parent/'build/libhostcsr.so'))
+  self.lib=ct.CDLL(str(Path(__file__).resolve().parent/('build/libhostcsr.dll' if _windows else 'build/libhostcsr.so')))
   self.lib.host_csr_count.argtypes=[I,P,P,P,P,P,I];self.lib.host_csr_count.restype=None
   self.lib.host_csr_fill.argtypes=[I]+[P]*10+[I];self.lib.host_csr_fill.restype=None
   self.lib.host_pack_xyz.argtypes=[I,I]+[P]*6+[I];self.lib.host_pack_xyz.restype=I

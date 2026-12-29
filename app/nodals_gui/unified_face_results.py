@@ -9,7 +9,9 @@ from .unified_surface import combine
 
 class FaceResults(QDialog):
     def __init__(self,parent,report):
-        super().__init__(parent);self.setWindowTitle('LiteSolve-A | Surface integration');self.resize(1200,780);self.d=report;self.rows=[];l=QVBoxLayout(self)
+        super().__init__(parent);self.setWindowTitle('LiteSolve-A | Surface integration');self.d=report;self.rows=[]
+        from .readability import dialog_layout
+        l=dialog_layout(self,1200,780)
         status='Converged' if report['converged'] else 'Last saved checkpoint (not converged)';t=report['time_s'];self.header=QLabel(f"{status} • checkpoint {report['checkpoint_step']}"+(f' • time {t:g} s' if t is not None else '')+'\n'+report['surface_note']);self.header.setWordWrap(True);l.addWidget(self.header)
         controls=QHBoxLayout();l.addLayout(controls);controls.addWidget(QLabel('Surfaces'));self.scope=QComboBox();self.scope.addItem('BC groups','groups');self.scope.addItem('Individual geometry faces','faces');controls.addWidget(self.scope,1)
         controls.addWidget(QLabel('Traction method'));self.method=QComboBox()

@@ -1,6 +1,11 @@
 #pragma once
 #define OMPI_SKIP_MPICXX 1
 #include <mpi.h>
+#include <string>
+#include <utility>
+#include <limits>
+#include <iterator>
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <cmath>

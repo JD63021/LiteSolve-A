@@ -1,4 +1,6 @@
 """Host adaptive wall sampling with exact native state upload and auditable fallback."""
+import os as _os
+_windows = _os.name == "nt"
 import ctypes as ct
 from pathlib import Path
 import numpy as np
@@ -13,7 +15,12 @@ def ensure_native_variant(backend):
     root=Path(__file__).resolve().parent
     arm=os.environ.get('NODALS_BF3_MOMENTS','stabilized')
     if arm not in ('full32','full32_direct','full32_wall_split') or backend!='gpu':raise RuntimeError('A4 adaptive supports the original full32 GPU variants; found '+str((arm,backend)))
-    out=root/'build'/('librans_a4_adaptive_'+arm+'.so')
+    out=root/'build'/('librans_a4_adaptive_'+arm+('.dll' if _windows else '.so'))
+    if os.name == 'nt':
+        dll=ct.CDLL(str(out.with_suffix('.dll')))
+        if dll.rans_is_cuda()!=1 or not dll.rans_a4_adaptive_set:
+            raise RuntimeError('Expected a native CUDA RANS library')
+        return
     from build_support import compile_if_changed
     src=root/'src_a4_adaptive'
     deps=[*src.rglob('*'),*(root.parent/'src').rglob('*'),*(root.parent/'vendor').rglob('*')]
@@ -33,7 +40,7 @@ class AdaptiveSampler:
         self.lookup=np.full(4*len(E),-1,np.int32);self.lookup[4*self.we+self.wo]=np.arange(len(wf),dtype=np.int32)
         # Align native face order with the mesh NPZ order used by independent postprocessor.
         key={tuple(row):j for j,row in enumerate(np.sort(wf,axis=1))};self.mesh_order=np.array([key[tuple(row)] for row in np.sort(m['wall_faces'],axis=1)])
-        self.lib=ct.CDLL(str(Path(__file__).resolve().parent/'build/liba4_adaptive_sampler.so'));self.lib.a4_adaptive_sample.argtypes=[ct.c_int]+[P]*11+[ct.c_double,P]+[ct.c_double]*4+[ct.c_int,P,P];self.lib.a4_adaptive_sample.restype=ct.c_int
+        self.lib=ct.CDLL(str(Path(__file__).resolve().parent/('build/liba4_adaptive_sampler.dll' if _windows else 'build/liba4_adaptive_sampler.so')));self.lib.a4_adaptive_sample.argtypes=[ct.c_int]+[P]*11+[ct.c_double,P]+[ct.c_double]*4+[ct.c_int,P,P];self.lib.a4_adaptive_sample.restype=ct.c_int
         self.set=native.lib.rans_a4_adaptive_set;self.set.argtypes=[ct.c_int,P,ct.c_int,P];self.set.restype=ct.c_int
         print('A4_ADAPTIVE ray geometry prepared',dict(faces=len(wf),physical=int(phys.sum()),spalding_yplus=[self.low,self.high],tau_target=self.target,max_distance_m=self.maxdist,threads=self.threads),flush=True)
     def compute(self,u,k,commit=False,upload=True):

@@ -1,4 +1,6 @@
 """Independent scalar preconditioner; no change to adaptive wall or assembly libraries."""
+import os as _os
+_windows = _os.name == "nt"
 import ctypes as ct
 import hashlib,time
 from pathlib import Path
@@ -13,7 +15,7 @@ def arr(a,dtype):return np.ascontiguousarray(a,dtype=dtype)
 class FGS:
     def __init__(self,backend='gpu',sweeps=1,libpath=None):
         self.sweeps=int(sweeps);assert 1<=self.sweeps<=8
-        self.lib=ct.CDLL(str(libpath or ROOT/'build'/('liba4_scalar_fgs_'+backend+'.so')))
+        self.lib=ct.CDLL(str(libpath or ROOT/'build'/('liba4_scalar_fgs_'+backend+('.dll' if _windows else '.so'))))
         assert self.lib.a4_fgs_is_cuda()==int(backend=='gpu')
         self.lib.a4_fgs_color.argtypes=[I,P,P,P];self.lib.a4_fgs_color.restype=I
         args=[I,I,P,P,P,P,I,P,P,I,P,P]

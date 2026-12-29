@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-set -eu
-base="$(cd -- "$(dirname -- "$0")" && pwd)"
-export PYTHONPATH="$base/app${PYTHONPATH:+:$PYTHONPATH}"
-export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-py="${LITESOLVE_SOLVER_PYTHON:-$HOME/miniconda3/bin/python}"
-if ! command -v "$py" >/dev/null 2>&1; then py=python3; fi
-exec "$py" -u -m nodals_gui.schaefer "$@"

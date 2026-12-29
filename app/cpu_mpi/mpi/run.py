@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import sys
 import subprocess
 import tempfile
 import time
@@ -15,12 +16,15 @@ for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 import numpy as np
 from prepare import ROOT, LIB, Case, validate, formulation_settings
 from mpi_controls import resolved_sweeps
+if str(ROOT.parent) not in sys.path:
+    sys.path.insert(0,str(ROOT.parent))
+from lite_runtime import WINDOWS, publish_file
 
 
 def publish(path, data):
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(data, indent=2, allow_nan=False)+"\n")
-    temp.replace(path)
+    publish_file(temp,path)
 
 
 def output_state(case, folder, tmp, row, base):
@@ -42,7 +46,7 @@ def output_state(case, folder, tmp, row, base):
                      formulation_settings=json.dumps(formulation_settings(case.cfg)))
         dest = folder / "checkpoint.tmp.npz"
         np.savez(dest, **state)
-        dest.replace(folder / "checkpoint.npz")
+        publish_file(dest, folder / "checkpoint.npz")
         if case.cfg.get("archive_checkpoints",False):
             archive = folder / "checkpoints"
             archive.mkdir(exist_ok=True)
@@ -69,6 +73,11 @@ def linux_kib(path, keys):
 
 
 def host_ram():
+    if WINDOWS:
+        import psutil
+        v,swap=psutil.virtual_memory(),psutil.swap_memory()
+        return dict(MemTotal=v.total//1024,MemAvailable=v.available//1024,
+                    SwapTotal=swap.total//1024,SwapFree=swap.free//1024)
     return linux_kib("/proc/meminfo", ("MemTotal","MemAvailable","SwapTotal","SwapFree"))
 
 
@@ -161,7 +170,7 @@ def run(c):
           f"indices {indices}, reductions {reductions}, partition {c['partition']}", flush=True)
     fgs = c["scalar_solver"] == "fgs-fixed"
     ranks = c["ranks"]
-    binary = LIB / "nodals_mpi"
+    binary = LIB / ("nodals_mpi.exe" if WINDOWS else "nodals_mpi")
     if not binary.is_file():
         raise RuntimeError("Run bash mpi/build.sh first")
     print(f"GS order {c['sweep_order']}, momentum {c['momentum_sweeps']} sweeps, "
@@ -207,7 +216,12 @@ def run(c):
             cmd.append("--pressure-profile")
         if memory is not None:
             cmd.append("--memory")
-            launcher = linux_kib("/proc/self/status", ("VmRSS","VmHWM"))
+            if WINDOWS:
+                import psutil
+                proc_mem=psutil.Process().memory_info()
+                launcher=dict(VmRSS=proc_mem.rss//1024,VmHWM=proc_mem.peak_wset//1024)
+            else:
+                launcher = linux_kib("/proc/self/status", ("VmRSS","VmHWM"))
             memory.update(prep_peak_rss_kib=launcher["VmHWM"],launcher_ready_rss_kib=launcher["VmRSS"],
                           host_ready_kib=host_ram())
             print(f"Python after preparation (MiB)  resident {mib(launcher['VmRSS'])}  "

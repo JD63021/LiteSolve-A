@@ -1,3 +1,5 @@
+import os as _os
+_windows = _os.name == "nt"
 import ctypes as ct, sys, pathlib, subprocess, json, time, argparse, tempfile
 import numpy as np
 from scipy.sparse import csr_matrix, diags
@@ -39,7 +41,7 @@ def native_assembly(X,E,u,cfg,tmp):
  return matrices
 
 def run(cfg):
- lib=ct.CDLL(str(ROOT/'build/libsimple.so'));assert lib.simple_is_cuda()==(cfg['backend']=='gpu'),'library/backend mismatch: rebuild'
+ lib=ct.CDLL(str(ROOT/('build/libsimple.dll' if _windows else 'build/libsimple.so')));assert lib.simple_is_cuda()==(cfg['backend']=='gpu'),'library/backend mismatch: rebuild'
  lib.simple_solve.argtypes=[ct.POINTER(Desc),ct.POINTER(Level),ct.c_int,P,ct.c_int,P,P,P,P,P,P,P,Params,ct.POINTER(Result),ct.POINTER(ct.c_int),P,ct.c_int];lib.simple_solve.restype=ct.c_int
  X,E,xy,tri,area,z=mesh(cfg['nr'],cfg['nz'],cfg['L']);n=len(X);ns=len(xy);J=(X[E[:,1:]]-X[E[:,:1]]).transpose(0,2,1);neg=np.linalg.det(J)<0;E[neg,1:3]=E[neg,1:3][:,::-1];J=(X[E[:,1:]]-X[E[:,:1]]).transpose(0,2,1);V=np.linalg.det(J)/6;grad=np.einsum('ia,eab->eib',np.vstack([-np.ones(3,dtype=np.float32),np.eye(3)]),np.linalg.inv(J));rad=np.linalg.norm(xy,axis=1);wall=np.tile(np.isclose(rad,.5),len(z));bd=wall|(X[:,2]==0);uf=np.concatenate([np.flatnonzero(~bd)+a*n for a in range(3)]);nv=len(uf);nfree=nv//3
  flux=lambda v: float(np.sum(area*v[tri].mean(1)))

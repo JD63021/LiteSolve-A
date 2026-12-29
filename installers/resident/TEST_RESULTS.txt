@@ -1,8 +1,0 @@
-M4.1 local tests (current revision)
-- 7/7 audit tests passed: physical scale, zero source roundoff, real discrepancy rejection, nonzero relative threshold, nonfinite rejection, nonmutating shear probe, unknown-source rejection.
-- 7/7 existing resident case contracts passed.
-- C++ restarted flexible GMRES saddle point: 10 FG, true residual 3.8139e-12; zero initial residual, exact initial state, iteration cap and invalid controls passed.
-- C++ production adapter on host mock: 7 FG, true scaled residual 5.40714e-12.
-- Python compilation checks passed; all three audit-edit anchors verified uniquely in pinned upstream source.
-- User's original M4 log confirms actual CUDA compilation and native saddle-point test PASS. The original RANS smoke failed in frozen scalar_v0_rhs audit.
-- M4.1 has not been run with CUDA here. Installer reruns the CUDA test and both RANS smoke tests before publication.
