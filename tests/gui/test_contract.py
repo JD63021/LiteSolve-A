@@ -44,6 +44,13 @@ class Contract(unittest.TestCase):
     def test_rans(self):
         for w in ('dcc','bf3'):
             c=self.cfg(physics='rans',mode='hybrid',wall=w);self.assertEqual(c['wall_normal'],w);self.assertEqual(c['wall_sampling'],'centroid');self.assertEqual(c['inlet_tau'],.5);self.assertTrue(c['bf3']);self.assertEqual(c['pcd_aux_solver'],'vcycle')
+    def test_checkpoint_interval(self):
+        self.assertEqual(self.cfg(physics='rans')['checkpoint_every'],50)
+        cfg=self.cfg(physics='rans',checkpoint_every='37',vtu='100')
+        self.assertEqual((cfg['checkpoint_every'],cfg['vtu_every']),(37,100))
+        for invalid in [0,-4,1.5,'invalid']:
+            with self.assertRaises(ValueError):self.cfg(physics='rans',checkpoint_every=invalid)
+
     def test_fast(self):
         c=self.cfg(mode='fast',scheme='bdf2',dt=.05,end=.5);self.assertEqual(c['n_steps'],10);self.assertEqual(c['transient_backend'],'fast_mono');self.assertEqual(c['picard_rtol'],1e-4);self.assertEqual(c['fast_smoother'],'point');self.assertFalse(c['bf3'])
     def test_reject_invalid(self):

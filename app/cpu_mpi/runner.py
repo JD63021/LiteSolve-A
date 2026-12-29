@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One GUI child process prepares the mesh and launches the MPI ranks."""
+import argparse
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from .settings import physical_cores
+
+HERE = Path(__file__).resolve().parent
+LIB = HERE / "build/cpu_mpi"
+
+
+def ensure_worker():
+    LIB.mkdir(parents=True,exist_ok=True)
+    with (LIB / ".build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        targets = [LIB / "nodals_mpi", LIB / "libdistance.so"]
+        latest = max(f.stat().st_mtime_ns for d in ("mpi","src") for f in (HERE/d).iterdir()
+                     if f.suffix in (".hpp",".cpp",".inc",".sh"))
+        if all(f.is_file() and f.stat().st_mtime_ns >= latest for f in targets):
+            return
+        print("Building the native MPI worker for this CPU. This can take a minute.", flush=True)
+        env = os.environ.copy()
+        env.setdefault("NATIVE","1")
+        subprocess.run(["bash",str(HERE/"mpi/build.sh")], check=True, cwd=HERE, env=env)
+
+
+def load_case(path, cores):
+    path = Path(path).expanduser().resolve()
+    cfg = json.loads(path.read_text())
+    required = dict(flow_model="rans", time_scheme="steady", flow_solver="simple",
+                    backend="mpi", resident_engine="mpi", wall_normal="bf3",
+                    wall_sampling="centroid", initialization="mesh", bf3=True,
+                    fixed_iterations=False, allow_linear_miss=False,
+                    amg_backend="distributed_sa")
+    for key, value in required.items():
+        if cfg.get(key) != value:
+            raise ValueError(f"Prepare a steady CPU MPI SIMPLE benchmark again ({key})")
+    if cfg.get("restart_checkpoint") or "inlet_speed" in cfg or not cfg.get("benchmark_spec"):
+        raise ValueError("Use the prepared benchmark mesh and inlet trace")
+    if not 1 <= cores <= physical_cores() or cfg["ranks"] != cores or cfg["cpu_threads"] != cores:
+        raise ValueError("CPU allocation changed. Choose the core count and prepare again.")
+    for key in ("mesh","output"):
+        cfg[key] = str((path.parent / Path(cfg[key]).expanduser()).resolve())
+    for bc in cfg["boundaries"].values():
+        if bc["type"]=="pressure_outlet" and float(bc.get("pressure_Pa",0))!=0:
+            raise ValueError("MPI benchmarks require a zero-pressure outlet")
+        if bc["type"]=="velocity_inlet":
+            if not (math.isclose(bc["k"],cfg["inlet_k"]) and
+                    math.isclose(1./bc["omega"],cfg["inlet_tau"])):
+                raise ValueError("Change inlet turbulence on the boundary page and prepare again")
+    if not cfg.get("global_rtol") or cfg["scalar_solver"]!="fgs-fixed":
+        raise ValueError("Use a positive global tolerance and fixed scalar sweeps")
+    return cfg
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("case",type=Path)
+    p.add_argument("--cores",required=True,type=int)
+    a=p.parse_args()
+    cfg=load_case(a.case,a.cores)
+    executable=shutil.which(os.environ.get("MPIEXEC","mpiexec"))
+    if not executable:
+        raise RuntimeError("MPI launcher missing. Install openmpi-bin and libopenmpi-dev.")
+    if "MPIEXEC_FLAGS" not in os.environ:
+        version=subprocess.run([executable,"--version"],stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT,text=True,timeout=10).stdout.lower()
+        if "open mpi" in version or "openrte" in version or "open-mpi" in executable:
+            os.environ["MPIEXEC_FLAGS"]="--map-by core --bind-to core"
+    print("CPU MPI SIMPLE |",a.cores,"ranks |",executable,os.environ.get("MPIEXEC_FLAGS",""),flush=True)
+    sys.path.insert(0,str(HERE/"mpi"))
+    from run import run, validate
+    validate(cfg)
+    ensure_worker()
+    _,result=run(cfg)
+    if not result["converged"]:
+        print("Iteration limit reached. The last checkpoint is available.",flush=True)
+        return 3
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

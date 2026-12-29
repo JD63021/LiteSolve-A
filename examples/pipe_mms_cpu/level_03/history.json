@@ -1,0 +1,264 @@
+[
+  {
+    "it": 1,
+    "nonlinear_mom": 0.08766057610145528,
+    "nonlinear_cont": 0.10000972819446724,
+    "nonlinear_mom_abs": 1.2276120331678345e-05,
+    "nonlinear_cont_abs": 3.327748036554852e-06,
+    "flow_change": 1.0,
+    "pressure_true_rtol": 8.348155923442018e-06,
+    "full_momentum_predictor_relative": 0.00012463454979399536,
+    "pcg": 0,
+    "production_seconds": 12.778418244000022,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.11388015634659546,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.0014106196744378967,
+        "pressure_Pa": 0.0013821917055811116,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.11249796464101434,
+    "outlet_flux_error_pct": -10.000370249393765,
+    "wall_patches": {}
+  },
+  {
+    "it": 2,
+    "nonlinear_mom": 0.008792813072049783,
+    "nonlinear_cont": 0.010001440034571516,
+    "nonlinear_mom_abs": 1.2313589087243688e-06,
+    "nonlinear_cont_abs": 3.327903498852595e-07,
+    "flow_change": 0.09932819206285967,
+    "pressure_true_rtol": 7.559850546069068e-07,
+    "full_momentum_predictor_relative": 1.2785219854190756e-05,
+    "pcg": 0,
+    "production_seconds": 11.761831386999802,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.12518408152582197,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.0015516878282117665,
+        "pressure_Pa": 0.0015002767390953572,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12368380478672661,
+    "outlet_flux_error_pct": -1.0000125772884227
+  },
+  {
+    "it": 3,
+    "nonlinear_mom": 0.0008793106157572909,
+    "nonlinear_cont": 0.0010001746773420032,
+    "nonlinear_mom_abs": 1.231399952866552e-07,
+    "nonlinear_cont_abs": 3.3280055638835986e-08,
+    "flow_change": 0.010026223561366432,
+    "pressure_true_rtol": 8.751564317644599e-08,
+    "full_momentum_predictor_relative": 1.2925829514980355e-06,
+    "pcg": 0,
+    "production_seconds": 15.812390268999934,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.12632401818964628,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.001565794212480644,
+        "pressure_Pa": 0.0015109549399304103,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12481306324971587,
+    "outlet_flux_error_pct": -0.10000431544090471
+  },
+  {
+    "it": 4,
+    "nonlinear_mom": 8.791175124053689e-05,
+    "nonlinear_cont": 0.00010002079641674811,
+    "nonlinear_mom_abs": 1.2311295279971214e-08,
+    "nonlinear_cont_abs": 3.3281163232768367e-09,
+    "flow_change": 0.0010067657960712046,
+    "pressure_true_rtol": 7.098961893273856e-09,
+    "full_momentum_predictor_relative": 1.2968985613893008e-07,
+    "pcg": 0,
+    "production_seconds": 17.399930584999765,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.12643857248952595,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.0015672048902981403,
+        "pressure_Pa": 0.0015119193245664176,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12492665316495953,
+    "outlet_flux_error_pct": -0.010000976076851575
+  },
+  {
+    "it": 5,
+    "nonlinear_mom": 8.791131560490986e-06,
+    "nonlinear_cont": 1.0002567303218345e-05,
+    "nonlinear_mom_abs": 1.2311234272895787e-09,
+    "nonlinear_cont_abs": 3.3282785889657147e-10,
+    "flow_change": 0.00010042607626623651,
+    "pressure_true_rtol": 8.047931665191235e-10,
+    "full_momentum_predictor_relative": 1.2852896595001367e-08,
+    "pcg": 0,
+    "production_seconds": 18.43672249400015,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.12645002018883264,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.001567345965963156,
+        "pressure_Pa": 0.0015120078842126067,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12493801230462004,
+    "outlet_flux_error_pct": -0.0010001391763658773
+  },
+  {
+    "it": 6,
+    "nonlinear_mom": 8.798682826312442e-07,
+    "nonlinear_cont": 1.0003300527681265e-06,
+    "nonlinear_mom_abs": 1.2321809180340316e-10,
+    "nonlinear_cont_abs": 3.328522563858046e-11,
+    "flow_change": 1.0016576300686299e-05,
+    "pressure_true_rtol": 9.400221357740626e-11,
+    "full_momentum_predictor_relative": 1.2820902392510515e-09,
+    "pcg": 0,
+    "production_seconds": 19.523230021000018,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.12645115582567368,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.001567360074176431,
+        "pressure_Pa": 0.0015120165843913339,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12493913924128235,
+    "outlet_flux_error_pct": -0.00010001422121597159
+  },
+  {
+    "it": 7,
+    "nonlinear_mom": 8.832008519502004e-08,
+    "nonlinear_cont": 1.0004675531813736e-07,
+    "nonlinear_mom_abs": 1.236847898767288e-11,
+    "nonlinear_cont_abs": 3.3289800860796035e-12,
+    "flow_change": 1.047885393846005e-06,
+    "pressure_true_rtol": 8.432976961476316e-12,
+    "full_momentum_predictor_relative": 1.3229316496600782e-10,
+    "pcg": 0,
+    "production_seconds": 19.82743715300012,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.12645126719487926,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.001567361485002867,
+        "pressure_Pa": 0.0015120175429173164,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12493924965196194,
+    "outlet_flux_error_pct": -1.0001399763925889e-05
+  },
+  {
+    "it": 8,
+    "nonlinear_mom": 8.953097178118704e-09,
+    "nonlinear_cont": 1.0008132081998174e-08,
+    "nonlinear_mom_abs": 1.2538053385890354e-12,
+    "nonlinear_cont_abs": 3.3301302270006095e-13,
+    "flow_change": 1.2039438118144038e-07,
+    "pressure_true_rtol": 6.747891732100983e-13,
+    "full_momentum_predictor_relative": 1.2875272477084819e-11,
+    "pcg": 0,
+    "production_seconds": 16.84507468699985,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.1264512779081946,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.0015673616260851052,
+        "pressure_Pa": 0.0015120176549135976,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.124939260253281,
+    "outlet_flux_error_pct": -1.0001434791462316e-06
+  },
+  {
+    "it": 9,
+    "nonlinear_mom": 9.366210521417887e-10,
+    "nonlinear_cont": 1.0018706048006431e-09,
+    "nonlinear_mom_abs": 1.3116583591657336e-13,
+    "nonlinear_cont_abs": 3.333648634185374e-14,
+    "flow_change": 1.6622706391425878e-08,
+    "pressure_true_rtol": 7.058169972020247e-14,
+    "full_momentum_predictor_relative": 1.3100299035764028e-12,
+    "pcg": 0,
+    "production_seconds": 22.56709619100002,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.1264512789134727,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.0015673616401934176,
+        "pressure_Pa": 0.0015120176687723587,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.12493926124470033,
+    "outlet_flux_error_pct": -1.0001220962507773e-07
+  },
+  {
+    "it": 10,
+    "nonlinear_mom": 1.0677512401715865e-10,
+    "nonlinear_cont": 1.0053904750607929e-10,
+    "nonlinear_mom_abs": 1.4952950678164176e-14,
+    "nonlinear_cont_abs": 3.3453607361564593e-15,
+    "flow_change": 2.7718260185322495e-09,
+    "pressure_true_rtol": 7.313776696809043e-15,
+    "full_momentum_predictor_relative": 1.3645240563575507e-13,
+    "pcg": 0,
+    "production_seconds": 21.914227833999576,
+    "ports": {
+      "inlet": {
+        "flow_m3_s": -0.0015673616417609705,
+        "pressure_Pa": 0.1264512790051525,
+        "reverse_flow_m3_s": 0.0
+      },
+      "outlet": {
+        "flow_m3_s": 0.0015673616416042168,
+        "pressure_Pa": 0.0015120176705978895,
+        "reverse_flow_m3_s": -0.0
+      }
+    },
+    "dp": 0.1249392613345546,
+    "outlet_flux_error_pct": -1.0001122152658581e-08,
+    "wall_patches": {}
+  }
+]

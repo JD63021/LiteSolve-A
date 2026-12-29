@@ -7,8 +7,28 @@ from pathlib import Path
 import numpy as np
 from .unified_core import read,write,positive
 
+from .unified_sudo import SUDO_ID
+from .unified_choi import CHOI_ID
+from .unified_ahmed import AHMED_ID
+from .unified_step import STEP_ID,SLIP_ID,STEP_IDS
+from .schaefer import ID as CYLINDER_ID
+from .pipe_mms import ID as MMS_ID
+
 PIPE_ID='smooth_pipe_50D'
 BENCHMARKS={PIPE_ID:dict(title='Turbulent smooth circular pipe (50D)',length_D=50.,windows_D=((1.,8.),(10.,18.),(20.,28.),(30.,38.),(40.,48.)))}
+BENCHMARKS[PIPE_ID]['description']='Compare pressure losses over five sections with smooth-pipe Colebrook predictions.'
+BENCHMARKS[SUDO_ID]=dict(title='Sudo 90° circular bend',description='Compare secondary-flow decay and downstream velocity profiles with Sudo and Kim et al.')
+BENCHMARKS[CHOI_ID]=dict(title='Choi 180° square U-bend',description='Developed square-duct inlet and five midplane velocity profiles compared with Choi and Azore CFD.')
+BENCHMARKS[AHMED_ID]=dict(title='Ahmed body • 25° rear slant',description='Full wind tunnel with a ground gap and wake refinement. Compare drag and lift with Meile et al.')
+BENCHMARKS[STEP_ID]=dict(title='Vogel–Eaton backward-facing step',description='Compare reattachment length and signed floor shear on a full-width step with physical sidewalls.')
+BENCHMARKS[SLIP_ID]=dict(title='Backward-facing step • 3H slip sides (quasi-2D)',description='Use a narrow Vogel–Eaton channel with two slip planes. Compare reattachment errors against 6.667H on mirrored or Gmsh tetrahedra.')
+LAMINAR_ID='laminar_pipe_50D'
+RANS_BENCHMARKS=BENCHMARKS
+LAMINAR_BENCHMARKS={
+    LAMINAR_ID:dict(title='Circular pipe • Hagen–Poiseuille',description='Change Reynolds number and mesh resolution. Compare pressure loss over five sections and the axial velocity profile.'),
+    MMS_ID:dict(title='Hagen–Poiseuille • MMS convergence',description='Refine a short pipe automatically. Compare velocity and shifted pressure L² errors and measure their convergence orders.'),
+    CYLINDER_ID:dict(title='Schäfer–Turek • 3D cylinder at Re 20',description='DFG 3D-1Z on tetrahedra. Run NodalS laminar GPU segregated SIMPLE and follow drag, lift and midspan pressure difference.'),
+}
 EDGES=np.array(((0,1),(0,2),(0,3),(1,2),(1,3),(2,3)),dtype=int)
 
 def spec(D):
@@ -69,22 +89,32 @@ def inlet_defaults(D,nu,Re):
     k=1.5*(.05*U)**2;omega=math.sqrt(k)/(.09**.25*.07*D)
     return dict(speed_m_s=U,k=k,omega=omega)
 
-def validate_pipe(mesh,cfg,b):
+def validate_pipe(mesh,cfg,b,*,laminar=False):
     """Reject accidental BC swaps or non-pipe geometry before making a reference."""
-    b=check_spec(b);D,L=b['diameter_m'],b['length_m'];X=np.asarray(mesh['X'],float);E=np.asarray(mesh['E']);eps=1e-6*D
+    if laminar:
+        from .poiseuille import spec as laminar_spec
+        if not isinstance(b,dict) or b!=laminar_spec(b.get('diameter_m',0)):
+            raise ValueError('Invalid Hagen–Poiseuille geometry or reference.')
+        if cfg.get('flow_model')!='laminar' or cfg.get('time_scheme','steady')!='steady' or cfg.get('wall_sampling')!='none' or cfg.get('bf3'):
+            raise ValueError('Use steady laminar flow and strong no slip.')
+    else:
+        b=check_spec(b)
+    wall='no_slip' if laminar else 'wall_function'
+    D,L=b['diameter_m'],b['length_m'];X=np.asarray(mesh['X'],float);E=np.asarray(mesh['E']);eps=1e-6*D
     if X.ndim!=2 or X.shape[1]!=3 or not np.isfinite(X).all() or E.ndim!=2 or E.shape[1]!=4:raise ValueError('Invalid pipe mesh')
     z=X[:,2];r=np.linalg.norm(X[:,:2],axis=1)
     if abs(z.min())>eps or abs(z.max()-L)>eps or r.max()>D/2+eps:raise ValueError('Mesh does not match the 50D pipe dimensions')
-    if cfg.get('flow_model')!='rans' or cfg.get('time_scheme','steady')!='steady' or cfg.get('wall_sampling')!='centroid':raise ValueError('50D benchmark requires steady centroid k-tau RANS')
-    for typ,key,where in [('velocity_inlet','inlet_faces',0.),('pressure_outlet','outlet_faces',L),('wall_function','wall_faces',None)]:
+    if not laminar and (cfg.get('flow_model')!='rans' or cfg.get('time_scheme','steady')!='steady' or cfg.get('wall_sampling')!='centroid'):raise ValueError('50D benchmark requires steady centroid k-tau RANS')
+    for typ,key,where in [('velocity_inlet','inlet_faces',0.),('pressure_outlet','outlet_faces',L),(wall,'wall_faces',None)]:
         F=np.asarray(mesh[key]);p=X[F]
         if not len(F):raise ValueError('Empty pipe '+key)
         if where is None:
             if np.max(abs(np.linalg.norm(p[:,:,:2],axis=2)-D/2))>eps:raise ValueError('Wall patches must be on the circular pipe wall')
         elif np.max(abs(p[:,:,2]-where))>eps:raise ValueError('Pipe inlet/outlet patch assigned to wrong surface')
-    bc=cfg['boundaries'];ins=[v for v in bc.values() if v['type']=='velocity_inlet'];outs=[v for v in bc.values() if v['type']=='pressure_outlet'];walls=[v for v in bc.values() if v['type']=='wall_function']
+    bc=cfg['boundaries'];ins=[v for v in bc.values() if v['type']=='velocity_inlet'];outs=[v for v in bc.values() if v['type']=='pressure_outlet'];walls=[v for v in bc.values() if v['type']==wall]
     if len(ins)!=1 or len(outs)!=1 or not walls or len(ins)+len(outs)+len(walls)!=len(bc):raise ValueError('Benchmark requires one inlet, one outlet and physical walls (wall grouping is free)')
-    U=positive(ins[0]['speed_m_s'],'Inlet speed');guidance(D,cfg['nu'],U)
+    U=positive(ins[0]['speed_m_s'],'Inlet speed')
+    if not laminar:guidance(D,cfg['nu'],U)
     if float(outs[0].get('pressure_Pa',0.))!=0.:raise ValueError('Use zero outlet traction for this benchmark')
     return b,U
 
@@ -95,7 +125,30 @@ def inlet_flux(mesh,U):
     t=X[F];area=np.linalg.norm(np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]),axis=1)/2
     vel=U[F,2];Q=float(np.dot(area,vel.mean(1)));A=float(area.sum());return A,Q,area,vel
 
+def target_height(g, target):
+    yp=positive(target,'Target centroid y+')
+    distance=yp*g['nu']/g['u_tau_m_s']
+    if not math.isfinite(distance) or distance<=0 or 4*distance>=g['radius_m']:
+        raise ValueError('Requested first thickness reaches the pipe radius. Reduce the target y+.')
+    return 4*distance, distance
+
+
 def attach_case(cfg,mesh,b):
+    if isinstance(b,dict) and b.get('id')==LAMINAR_ID:
+        from .poiseuille import attach
+        return attach(cfg,mesh,b)
+    if isinstance(b,dict) and b.get('id') in STEP_IDS:
+        from .unified_step import attach_case as attach_step
+        return attach_step(cfg,mesh,b)
+    if isinstance(b,dict) and b.get('id')==AHMED_ID:
+        from .unified_ahmed import attach_case as attach_ahmed
+        return attach_ahmed(cfg,mesh,b)
+    if isinstance(b,dict) and b.get('id')==CHOI_ID:
+        from .unified_choi import attach_case as attach_choi
+        return attach_choi(cfg,mesh,b)
+    if isinstance(b,dict) and b.get('id')==SUDO_ID:
+        from .unified_sudo import attach_case as attach_bend
+        return attach_bend(cfg,mesh,b)
     b,U=validate_pipe(mesh,cfg,b)
     A,Q,area,vel=inlet_flux(mesh,mesh['inlet_velocity'])
     if A<=0 or Q<=0 or abs(Q/A/U-1)>1e-6:raise ValueError('Prepared inlet velocity does not match the specified bulk speed')
@@ -132,10 +185,15 @@ class Sections:
         if not math.isfinite(area+integ) or area<=0:raise ValueError(f'No valid cross section at z={z:g} m')
         return dict(z_m=z,z_D=z/self.D,area_m2=area,pressure_Pa=integ/area,cut_cells=ncut)
 
-def compute(mesh,cp,cfg,result=None):
-    b,U=validate_pipe(mesh,cfg,cfg.get('benchmark_spec'));D=b['diameter_m'];rho=positive(cfg['density'],'Density');nu=positive(cfg['nu'],'Viscosity')
+def compute(mesh,cp,cfg,result=None,*,laminar=False):
+    b,U=validate_pipe(mesh,cfg,cfg.get('benchmark_spec'),laminar=laminar);D=b['diameter_m'];rho=positive(cfg['density'],'Density');nu=positive(cfg['nu'],'Viscosity')
     if not np.array_equal(cp['X'],mesh['X']) or not np.array_equal(cp['E'],mesh['E']):raise ValueError('Saved solution and prepared mesh differ')
-    A,Q,_,_=inlet_flux(mesh,cp['u']);Ub=positive(Q/A,'Measured inlet bulk speed');g=guidance(D,nu,Ub);ref=g['darcy'];dyn=.5*rho*Ub**2
+    A,Q,_,_=inlet_flux(mesh,cp['u']);Ub=positive(Q/A,'Measured inlet bulk speed')
+    if laminar:
+        re=Ub*D/nu
+        g=dict(Re=re,darcy=64/re)
+    else:g=guidance(D,nu,Ub)
+    ref=g['darcy'];dyn=.5*rho*Ub**2
     sec=Sections(mesh['X'],mesh['E'],rho*np.asarray(cp['p'],float),D);stations={x:sec.at(x*D) for w in b['windows_D'] for x in w};rows=[]
     Anom=math.pi*D*D/4;warnings=[]
     for q in stations.values():
@@ -143,17 +201,29 @@ def compute(mesh,cp,cfg,result=None):
     for a,b1 in b['windows_D']:
         pa,pb=stations[a],stations[b1];length=b1-a;dp=pa['pressure_Pa']-pb['pressure_Pa'];target=ref*dyn*length;f=dp/(dyn*length)
         rows.append(dict(from_D=a,to_D=b1,length_m=length*D,p_start_Pa=pa['pressure_Pa'],p_end_Pa=pb['pressure_Pa'],area_start_m2=pa['area_m2'],area_end_m2=pb['area_m2'],dp_Pa=dp,reference_dp_Pa=target,darcy=f,reference_darcy=ref,error_pct=100*(dp/target-1)))
-    result=result or {};converged=bool(result.get('converged',False));
+    result=result or {}
+    if result.get('steps',int(cp['it']))!=int(cp['it']):result={}
+    converged=bool(result.get('converged',False))
     if not converged:warnings.append('Saved run is not marked converged. These are diagnostic values, not a converged benchmark result.')
     if abs(Ub/U-1)>.001:warnings.append('Measured inlet bulk speed differs from the prescribed speed by >0.1%.')
     yp=result.get('yp');yp=float(yp) if yp is not None and math.isfinite(float(yp)) else None
-    return dict(version=1,benchmark=b,converged=converged,checkpoint_step=int(cp['it']),density_kg_m3=rho,nu_m2_s=nu,requested_Ub_m_s=U,measured_Ub_m_s=Ub,inlet_area_m2=A,inlet_flow_m3_s=Q,Re=g['Re'],reference_darcy=ref,reference_gradient_Pa_m=ref*dyn/D,estimated_wall_height=g,reported_centroid_yplus=yp,stations=[stations[k] for k in sorted(stations)],sections=rows,warnings=warnings,pressure_note='Area-weighted cross-section pressure from exact integration of the linear nodal pressure; p converted to Pa using density. Endpoint difference, not regression slope. Smooth fully developed reference; early sections can include entrance development.',reference_note='Darcy friction factor, smooth Colebrook. Re uses measured inlet flux divided by actual meshed inlet area; D is nominal CAD diameter. No outlet 48–50D window.')
+    data=dict(version=1,benchmark=b,converged=converged,checkpoint_step=int(cp['it']),density_kg_m3=rho,nu_m2_s=nu,requested_Ub_m_s=U,measured_Ub_m_s=Ub,inlet_area_m2=A,inlet_flow_m3_s=Q,Re=g['Re'],reference_darcy=ref,reference_gradient_Pa_m=ref*dyn/D,estimated_wall_height=g,reported_centroid_yplus=yp,stations=[stations[k] for k in sorted(stations)],sections=rows,warnings=warnings,pressure_note='Area-weighted cross-section pressure from exact integration of the linear nodal pressure; p converted to Pa using density. Endpoint difference, not regression slope. Smooth fully developed reference; early sections can include entrance development.',reference_note='Darcy friction factor, smooth Colebrook. Re uses measured inlet flux divided by actual meshed inlet area; D is nominal CAD diameter. No outlet 48–50D window.')
+
+    if laminar:
+        from .poiseuille import add_profile
+        add_profile(data,mesh,cp)
+    return data
 
 def report(run):
     run=Path(run).expanduser().resolve();cfg=read(run/'case.json');check_spec(cfg.get('benchmark_spec'));mp=Path(cfg['mesh']);mp=mp if mp.is_absolute() else run/mp
     with np.load(mp,allow_pickle=False) as mesh,np.load(run/'checkpoint.npz',allow_pickle=False) as cp:
         d=compute(mesh,cp,cfg,read(run/'result.json') if (run/'result.json').is_file() else {})
     d['run']=str(run)
+    write_report(run,d)
+    print('MOODY_REPORT',run/'moody_sections.json',flush=True);return d
+
+
+def write_report(run,d):
     tmp=run/'moody_sections.tmp.json';write(tmp,d);tmp.replace(run/'moody_sections.json')
     tmp=run/'moody_sections.tmp.csv'
     with tmp.open('w',newline='') as f:
@@ -163,7 +233,7 @@ def report(run):
     with tmp.open('w',newline='') as f:
         w=csv.DictWriter(f,fieldnames=list(d['stations'][0]));w.writeheader();w.writerows(d['stations'])
     tmp.replace(run/'moody_stations.csv')
-    print('MOODY_REPORT',run/'moody_sections.json',flush=True);return d
+
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('run');report(p.parse_args().run)

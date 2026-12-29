@@ -103,7 +103,10 @@ def acceleration(cp,cfg,U):
     if not np.isfinite(dt) or dt<=0 or order not in (1,2) or old.shape!=U.shape or older.shape!=U.shape:raise ValueError('Missing/invalid BDF checkpoint history')
     return ((U-old)/dt if order==1 else (1.5*(U-old)-.5*(old-older))/dt),1/dt
 
-def integrate(mesh,cp,cfg,faces,assign,chunk=512):
+def integrate(mesh,cp,cfg,faces,assign,chunk=512,direct_groups=None):
+    # Live force reports only need the direct stress on selected patches.
+    # Keep all impermeable faces in the BF3 reconstruction before filtering.
+    quick=direct_groups is not None
     X,E=mesh['X'],mesh['E'];U=np.asarray(cp['u'],float);P=np.asarray(cp['p'],float).reshape(-1);nu=float(cfg['nu']);rho=float(cfg.get('density',1.))
     if not np.array_equal(cp['X'],X) or not np.array_equal(cp['E'],E):raise ValueError('Saved solution and mesh differ: cannot integrate the wrong geometry')
     if U.shape!=X.shape or P.shape!=(len(X),) or not np.isfinite(U).all() or not np.isfinite(P).all() or not math.isfinite(nu+rho) or min(nu,rho)<=0:raise ValueError('Invalid saved fields or fluid properties')
@@ -116,23 +119,47 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512):
     else:V=None
     F,owner,opp,norm,area,labels=topology(X,E,faces);nf=len(F)
     model=np.zeros(nf,bool)
-    for k,ii in labels:model[ii]=cfg['boundaries'][assign[k]]['type']=='wall_function'
+    impermeable=np.zeros(nf,bool)
+    selected=np.zeros(nf,bool) if quick else np.ones(nf,bool)
+    for k,ii in labels:
+        typ=cfg['boundaries'][assign[k]]['type']
+        model[ii]=typ=='wall_function'
+        impermeable[ii]=typ in ('wall_function','slip')
+        if quick and assign[k] in direct_groups:selected[ii]=True
+    if quick:
+        if not selected.any() or not model[selected].all():raise ValueError('Select physical walls for a direct force report')
+        labels=[(k,ii) for k,ii in labels if assign[k] in direct_groups]
+        yp=np.zeros(nf)
+        if np.linalg.norm(np.sum(norm[selected]*area[selected,None],axis=0))>1.e-8*area[selected].sum():
+            raise ValueError('Selected force surface is not closed')
     # BF3 correction is defined on every wall of the element, not just the selected surface.
     if bf:
-        coef=np.zeros((len(E),4,3));idx=np.flatnonzero(model);coef[owner[idx],opp[idx]]=(-20/27*dot(U[F[idx]].sum(1),norm[idx]))[:,None]*norm[idx]
+        coef=np.zeros((len(E),4,3));idx=np.flatnonzero(impermeable);coef[owner[idx],opp[idx]]=(-20/27*dot(U[F[idx]].sum(1),norm[idx]))[:,None]*norm[idx]
     else:coef=None
-    acc,invdt=acceleration(cp,cfg,U)
+    if quick:acc,invdt=np.zeros_like(U),0.
+    else:acc,invdt=acceleration(cp,cfg,U)
     out={k:np.zeros((nf,3)) for k in VECTOR_FIELDS};pint=rho*P[F].mean(1)*area
     gd=float(cfg.get('graddiv',1.));supg=float(cfg.get('supg',1.));metric_mode=cfg.get('stabilization_metric','invariant');rate=cfg.get('stabilization_model','bazilevs')
-    if metric_mode!='invariant' or rate!='bazilevs':raise ValueError('Weak recovery currently uses the invariant Bazilevs formulation')
+    legacy=cfg.get('resident_engine')=='perf13' and metric_mode=='legacy'
+    if not quick and (not (metric_mode=='invariant' or legacy) or rate!='bazilevs'):
+        raise ValueError('Unsupported stabilization metric for weak traction recovery')
     eye=np.eye(3)
     for f in range(4):
-        which=np.flatnonzero(opp==f)
+        which=np.flatnonzero((opp==f)&selected)
         for start in range(0,len(which),chunk):
             ii=which[start:start+chunk];e=owner[ii];en=E[e];xyz=X[en];J=(xyz[:,1:]-xyz[:,:1]).transpose(0,2,1);det=np.linalg.det(J)
             if np.any(det<=0):raise ValueError('Nonpositive tet in checkpoint')
             vol=det/6;I=np.linalg.inv(J);g=np.concatenate([-I.sum(1)[:,None,:],I],axis=1);n=norm[ii];a=area[ii];v=V[e] if dcc else U[en];p=P[en];nt=nut[en];at=acc[en];C=coef[e] if bf else None
-            gu0=np.einsum('eia,eib->eab',v,g);gp=np.einsum('ei,eia->ea',p,g);gn=np.einsum('ei,eia->ea',nt,g);metric=.75*np.einsum('eia,eib->eab',g,g);m2=np.sum(metric**2,(1,2));g2=.25*np.sum(g*g,(1,2));active=[] if C is None else [q for q in range(4) if np.any(C[:,q])]
+            gu0=np.einsum('eia,eib->eab',v,g);gp=np.einsum('ei,eia->ea',p,g);gn=np.einsum('ei,eia->ea',nt,g)
+            if legacy:
+                # Same vertex ordering as PERF13 tet_element.hpp::geometry.
+                metric=np.einsum('eia,eib->eab',I,I)
+                g2=dot(g[:,0],g[:,0])
+            else:
+                metric=.75*np.einsum('eia,eib->eab',g,g)
+                g2=.25*np.sum(g*g,(1,2))
+            m2=np.sum(metric**2,(1,2))
+            active=[] if C is None else [q for q in range(4) if np.any(C[:,q])]
             def fields(N,second=False):
                 vel=np.einsum('i,eia->ea',N,v);gu=gu0.copy() if active else gu0;vs=np.zeros_like(vel)
                 for q in active:
@@ -146,7 +173,7 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512):
             # Weak balance with a cubic bubble, zero trace on the other faces.
             # The normalization integral on the target face is 0.45*area.
             # Uses higher quadrature than production; it is a recovery estimate.
-            for N,w in volume_rule():
+            for N,w in (() if quick else volume_rule()):
                 b,db,_=bubble(N,g,LOCAL[f]);vel,gu,div,S,vs,vis=fields(N,True);material=mv(gu,vel)+np.einsum('i,eia->ea',N,at)
                 rm=material-vis[:,None]*vs-mv(S,gn)+gp
                 den=36*vis**2*m2+dot(vel,mv(metric,vel))+4*invdt**2;tm=1/np.sqrt(den);tc=1/(tm*g2)
@@ -157,15 +184,23 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512):
                 uc=fields(np.full(4,.25))[0];y=dot(xyz[:,LOCAL[f][0]]-xyz[:,f],n)/4
                 if np.any(y<=0):raise ValueError('Invalid wall distance')
                 shear[wall]=rho*a[wall,None]*wall_shear(uc[wall],n[wall],y[wall],nu)
+                if quick:
+                    yp[ii]=y*np.sqrt(np.linalg.norm(shear,axis=1)/(rho*a))/nu
                 # For a wall function, use modeled tangential traction, not unresolved viscous shear.
                 direct[wall]=dot(resolved[wall],n[wall])[:,None]*n[wall]+shear[wall]
                 reaction[wall]=dot(reaction[wall],n[wall])[:,None]*n[wall]+shear[wall]
             out['pressure_force_N'][ii]=pint[ii,None]*n;out['resolved_force_N'][ii]=resolved;out['direct_force_N'][ii]=direct;out['reaction_force_N'][ii]=reaction;out['model_shear_N'][ii]=shear
     def aggregate(name,ii,group):
         aa=float(area[ii].sum());pi=float(pint[ii].sum());d=dict(name=name,group=group,triangles=len(ii),area_m2=aa,pressure_mean_Pa=pi/aa,pressure_integral_Pa_m2=pi)
-        for key in VECTOR_FIELDS:d[key]=out[key][ii].sum(0).tolist()
+        for key in VECTOR_FIELDS:
+            if quick and key=='reaction_force_N':continue
+            d[key]=out[key][ii].sum(0).tolist()
+        if quick:
+            d['yplus']=float(np.average(yp[ii],weights=area[ii]))
+            d['yplus_min']=float(yp[ii].min())
+            d['yplus_max']=float(yp[ii].max())
         return d
-    rows=[aggregate(k,ii,assign[k]) for k,ii in labels];groups=[aggregate(k,np.concatenate([ii for name,ii in labels if assign[name]==k]),k) for k in cfg['boundaries']]
+    rows=[aggregate(k,ii,assign[k]) for k,ii in labels];groups=[aggregate(k,np.concatenate([ii for name,ii in labels if assign[name]==k]),k) for k in cfg['boundaries'] if not quick or k in direct_groups]
     return rows,groups
 
 def combine(rows,method):
@@ -178,7 +213,7 @@ def report(run):
     with np.load(mp,allow_pickle=False) as f:mesh={k:f[k] for k in f.files}
     with np.load(run/'checkpoint.npz',allow_pickle=False) as f:cp={k:f[k] for k in f.files}
     faces,assign,note=original_arrays(mesh,cfg,mp);rows,groups=integrate(mesh,cp,cfg,faces,assign)
-    status=read(run/'result.json') if (run/'result.json').exists() else {};d=dict(version=1,run=str(run),checkpoint_step=int(cp['it']),time_s=float(cp['time']) if 'time' in cp else None,converged=bool(status.get('converged',False)),surface_note=note,sign='Force by fluid on boundary, outward fluid normal; no momentum-flux term.',reaction_note='Local face-bubble weak residual estimate, including SUPG/grad-div and BDF acceleration; not an exact assembled constraint reaction. DCC interior numerical interface terms are excluded. RANS wall tangential force uses centroid Spalding.',pressure_note='Area mean of solved pressure multiplied by density (Pa); pressure integral is scalar Pa m².',faces=rows,groups=groups)
+    status=read(run/'result.json') if (run/'result.json').exists() else {};d=dict(version=1,run=str(run),stabilization_metric=cfg.get('stabilization_metric','invariant'),checkpoint_step=int(cp['it']),time_s=float(cp['time']) if 'time' in cp else None,converged=bool(status.get('converged',False)),surface_note=note,sign='Force by fluid on boundary, outward fluid normal; no momentum-flux term.',reaction_note='Local face-bubble weak residual estimate, including SUPG/grad-div and BDF acceleration; not an exact assembled constraint reaction. DCC interior numerical interface terms are excluded. RANS wall tangential force uses centroid Spalding.',pressure_note='Area mean of solved pressure multiplied by density (Pa); pressure integral is scalar Pa m².',faces=rows,groups=groups)
     tmp=run/'surface_integrals.tmp';tmp.write_text(json.dumps(d,indent=2,allow_nan=False));tmp.replace(run/'surface_integrals.json')
     with (run/'surface_integrals.csv').open('w',newline='') as f:
         keys=['scope','name','group','triangles','area_m2','pressure_mean_Pa','pressure_integral_Pa_m2']+[key+'_'+ax for key in VECTOR_FIELDS for ax in 'xyz'];writer=csv.DictWriter(f,keys);writer.writeheader()

@@ -22,3 +22,4 @@ backup_*/
 *.tmp
 *.ok
 *.sha256.tmp
+!app/nodals_gui/ahmed_a8.npz

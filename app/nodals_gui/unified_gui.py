@@ -13,7 +13,7 @@ from .unified_core import DEFAULT,read,write,positive,integer,default_group,conf
 ROOT=Path(__file__).resolve().parent.parent
 SOLVER=Path.home()/'NodalS_UNIFIED_STAGE1/turbulence/nodals_lite'
 NAMES=['1  Geometry','2  Physics & solver','3  Boundary patches','4  Mesh controls','5  Review & prepare','6  Solve & results']
-SOLVERS=[('GPU resident PERF10 SIMPLE (BF3 RANS)','resident_simple'),('GPU resident PERF10 FGMRES + SIMPLE (BF3 RANS)','resident_coupled'),('Assembled segregated SIMPLE','segregated'),('Assembled FGMRES + SIMPLE full','simple_full'),('Coupled FGMRES + SIMPLE lower','simple_lower'),('Coupled FGMRES + inexact PCD/SIMPLE','hybrid'),('Pure PCD full + auxiliary PCG (laminar steady)','pcd_full'),('Pure PCD lower + auxiliary PCG (laminar steady)','pcd_lower'),('Fast transient monolithic AMG','fast')]
+SOLVERS=[('GPU resident PERF13 SIMPLE • FP32 (BF3 RANS)','perf13_simple'),('GPU resident PERF10 SIMPLE (BF3 RANS)','resident_simple'),('GPU resident PERF10 FGMRES + SIMPLE (BF3 RANS)','resident_coupled'),('Assembled segregated SIMPLE','segregated'),('Assembled FGMRES + SIMPLE full','simple_full'),('Coupled FGMRES + SIMPLE lower','simple_lower'),('Coupled FGMRES + inexact PCD/SIMPLE','hybrid'),('Pure PCD full + auxiliary PCG (laminar steady)','pcd_full'),('Pure PCD lower + auxiliary PCG (laminar steady)','pcd_lower'),('Fast transient monolithic AMG','fast')]
 
 def combo(items,current=None):
     w=QComboBox()
@@ -38,7 +38,7 @@ class UnifiedWorkspace(QWidget):
         super().__init__(parent);self.expert=expert;self.project=None;self.meta=None;self.mesh_key=None;self.prepared_key=None;self.run_dir=None;self.active=None;self.buffer='';self.token=None;self._syncing=False;self.fields={};self.layer_cache={};self.bc_cache={};self.loaded_case=None;self.history_mtime=None;self.pipe_preset=None;self.face_run=None;self.show_face_dialog=False
         self.settings=QSettings('MathBridge','LiteSolve-A-Unified');v=QVBoxLayout(self)
         title=QLabel('Expert workspace' if expert else 'Stepwise simulation');title.setProperty('font_scale',1.3);v.addWidget(title)
-        sub=QLabel('Validated NodalS-lite  •  steady laminar/RANS  •  fast transient laminar  •  named boundaries');sub.setWordWrap(True);v.addWidget(sub)
+        sub=QLabel('NodalS-lite  •  steady laminar/RANS  •  fast transient laminar  •  named boundaries');sub.setWordWrap(True);v.addWidget(sub)
         self.pages=QTabWidget() if expert else QStackedWidget();v.addWidget(self.pages,1)
         self.status=QLabel('Choose the geometry or use the validated pipe.');self.status.setWordWrap(True);v.addWidget(self.status)
         self.build_geometry();self.build_physics();self.build_patches();self.build_mesh();self.build_review();self.build_run()
@@ -121,10 +121,10 @@ class UnifiedWorkspace(QWidget):
         except Exception:self.pipe_preset=None;raise
     def source_req(self):
         kind=self.source.currentData();path=self.geom_path.text().strip();root=Path(self.solver_root.text()).expanduser().resolve()
-        if not (root/'run_unified.py').is_file():raise ValueError('Unified solver directory missing run_unified.py: '+str(root))
+        if self.mode.currentData()!='mpi_simple' and not (root/'run_unified.py').is_file():raise ValueError('Unified solver directory missing run_unified.py: '+str(root))
         r=dict(source=kind,solver_root=str(root),cap=int(self.cap.text()) if hasattr(self,'cap') else 500000)
         if kind=='benchmark':r['benchmark']=self.benchmark.currentData()
-        elif kind=='cylinder':r.update(diameter=positive(self.diameter.text(),'Diameter'),length=positive(self.length.text(),'Length'))
+        elif kind in ('cylinder','sudo90','choi180'):r.update(diameter=positive(self.diameter.text(),'Diameter'),length=positive(self.length.text(),'Length'))
         else:
             p=Path(path).expanduser().resolve()
             if not p.is_file():raise ValueError('Choose an existing geometry/mesh file')
@@ -137,12 +137,12 @@ class UnifiedWorkspace(QWidget):
     def scan(self):
         req=self.source_req();parent=Path(self.output_root.text()).expanduser().resolve();parent.mkdir(parents=True,exist_ok=True);self.project=parent/('project_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'));self.project.mkdir();self.meta=None;self.mesh_key=None;self.prepared_key=None;self.run_dir=None;self.layer_cache={};self.bc_cache={};self.geometry_info.setText('Scanning '+str(self.project));self.edit_case.clear();self.face_table.setRowCount(0);self.bc_table.setRowCount(0);self.layer_table.setRowCount(0);self.results.clear();self.log.clear();self.scan_req=req;write(self.project/'geometry_request.json',req)
         for k,w in [('solver_root',self.solver_root),('solver_python',self.solver_python),('mesher_python',self.mesher_python),('output_root',self.output_root)]:self.settings.setValue(k,w.text())
-        py=self.solver_python.text() if req['source']=='benchmark' else self.mesher_python.text();self.launch('scan',[py,'-u','-m','nodals_gui.unified_mesh','scan',str(self.project/'geometry_request.json')])
+        py=self.solver_python.text() if req['source']=='benchmark' or req.get('structured') or req.get('ahmed_archive') else self.mesher_python.text();self.launch('scan',[py,'-u','-m','nodals_gui.unified_mesh','scan',str(self.project/'geometry_request.json')])
     def require_geometry(self):
         if not self.meta or not self.project:raise ValueError('Scan the geometry first')
         if self.geom_signature(self.source_req())!=self.geom_signature(self.scan_req):raise ValueError('Geometry or solver folder changed: scan again')
     def scan_complete(self):
-        self.meta=read(self.project/'geometry.json');m=self.meta;self.geometry_info.setText(f"Loaded {len(m['faces'])} individual faces. " + (f"{m['audit']['nodes']:,} nodes, {m['audit']['tets']:,} tetrahedra. " if 'audit' in m else f"Gmsh {m['gmsh_version']}. ")+str(self.project))
+        self.meta=read(self.project/'geometry.json');m=self.meta;self.geometry_info.setText(f"Loaded {len(m['faces'])} individual faces. " + (f"{m['audit']['nodes']:,} nodes, {m['audit']['tets']:,} tetrahedra. " if 'audit' in m else 'Structured sweep. ' if m.get('structured') else f"Gmsh {m['gmsh_version']}. ")+str(self.project))
         if m['source']=='benchmark':
             base=read(Path(self.scan_req['solver_root'])/'cases_unified'/f"{m['benchmark']}_pipe.case")
             self.physics.setCurrentIndex(self.physics.findData(m['benchmark']));self.fields['nu'].setText(str(base['nu']));self.fields['density'].setText(str(base.get('density',1.)));self.fields['outer_tol'].setText(str(base.get('outer_rtol',1e-5)))
@@ -151,7 +151,7 @@ class UnifiedWorkspace(QWidget):
         for r,f in enumerate(m['faces']):
             group,typ=default_group(f['label']);typ=f.get('suggested',typ)
             for j,v in enumerate((f['id'],f['label'],f"{f['area']:.7g}",group)):self.face_table.setItem(r,j,cell(v,j==3))
-            preset=self.pipe_preset or {};typkey={'inlet':'velocity_inlet','outlet':'pressure_outlet','wall':'wall_function'}[typ];self.bc_cache[group]=self.default_bc(typ,f.get('bc',preset.get(typkey,{})))
+            preset=self.pipe_preset or {};typkey={'inlet':'velocity_inlet','outlet':'pressure_outlet','wall':'wall_function','slip':'slip'}[typ];self.bc_cache[group]=self.default_bc(typ,f.get('bc',preset.get(typkey,{})))
         remesh=self.pipe_preset is not None;self.pipe_preset=None
         self._syncing=False;self.sync_groups();self.sync_layers();self.update_mesh_controls();self.mesh_info.setText('Fixed mesh ready. To change it, use Remesh verified pipe with Gmsh or import a different mesh.' if 'audit' in m else 'CAD scanned. Select wall faces and edit local h / layers, then generate the mesh.')
         if 'audit' in m:self.mesh_key='imported'
@@ -163,7 +163,7 @@ class UnifiedWorkspace(QWidget):
             else:self.show_step(2)
 
     def build_physics(self):
-        l=self.page(NAMES[1],True);self.note(l,'Select a solver family. Resident PERF10 is the new GPU BF3 centroid RANS candidate; zero outlet traction, common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
+        l=self.page(NAMES[1],True);self.note(l,'Select a solver family. PERF13 SIMPLE uses FP32. PERF10 has FP64 global matrices and optional FGMRES. Both require steady GPU BF3 RANS, zero outlet traction and common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
         f=self.form(l);self.physics=combo([('Laminar','laminar'),('RANS k–τ SST','rans')]);f.addRow('Physics',self.physics);self.scheme=combo([('Steady','steady'),('Transient BDF1','bdf1'),('Transient BDF2 (BDF1 startup)','bdf2')]);f.addRow('Time scheme',self.scheme);self.mode=combo(SOLVERS,'simple_full');f.addRow('NSE solver',self.mode);self.wall=combo([('DCC','dcc'),('BF3','bf3')]);f.addRow('RANS wall correction',self.wall);self.backend=combo([('NVIDIA GPU','gpu'),('OpenMP CPU','cpu')]);f.addRow('Backend',self.backend)
         for k,label in [('gpu','GPU index'),('threads','OpenMP threads'),('density','Density [kg/m³]'),('nu','Kinematic viscosity [m²/s]')]:self.fields[k]=self.line(f,label,DEFAULT[k])
         self.smoother=combo([('L1 Jacobi','l1jacobi'),('Symmetric MCGS','mcgs')]);f.addRow('Scalar / Schur AMG smoother',self.smoother);self.fast_smoother=combo([('Point Jacobi','point'),('4×4 nodal block Jacobi','block'),('Cell additive Schwarz','asm')]);f.addRow('Monolithic AMG smoother',self.fast_smoother)
@@ -171,21 +171,26 @@ class UnifiedWorkspace(QWidget):
         self.physics.currentIndexChanged.connect(self.physics_changed);self.scheme.currentIndexChanged.connect(self.physics_changed);self.mode.currentIndexChanged.connect(self.physics_changed);self.backend.currentIndexChanged.connect(self.physics_changed);self.physics_changed();l.addStretch(1)
     def physics_changed(self,*_):
         rans=self.physics.currentData()=='rans';trans=self.scheme.currentData()!='steady';fast=self.mode.currentData()=='fast'
-        resident=self.mode.currentData() in ('resident_simple','resident_coupled')
+        resident=self.mode.currentData() in ('resident_simple','resident_coupled','perf13_simple')
         if resident:self.wall.setCurrentIndex(self.wall.findData('bf3'))
         self.wall.setEnabled(rans and not resident);self.fast_smoother.setEnabled(fast);self.smoother.setEnabled(not fast);self.fields['gpu'].setEnabled(self.backend.currentData()=='gpu')
         for k in ('dt','end','picard_tol','picard_cap'):self.fields[k].setEnabled(trans)
         for k in ('outer','outer_tol','global_tol','relax'):self.fields[k].setEnabled(not trans)
         if hasattr(self,'bc_table'):self.bc_table.setColumnHidden(3,not rans);self.bc_table.setColumnHidden(4,not rans)
     def get_settings(self):
-        s={k:w.text().strip() for k,w in self.fields.items()};s.update(physics=self.physics.currentData(),scheme=self.scheme.currentData(),mode=self.mode.currentData(),wall=self.wall.currentData(),backend=self.backend.currentData(),smoother=self.smoother.currentData(),fast_smoother=self.fast_smoother.currentData());s['gpu']=int(s['gpu'])
+        s={k:w.text().strip() for k,w in self.fields.items()};s.update(physics=self.physics.currentData(),scheme=self.scheme.currentData(),mode=self.mode.currentData(),wall=self.wall.currentData(),backend=self.backend.currentData(),smoother=self.smoother.currentData(),fast_smoother=self.fast_smoother.currentData())
+        if s['mode']=='mpi_simple':
+            s.update(threads=str(self.mpi_cores.value()),gpu=0,mpi_controls=self.mpi_panel.options())
+            for key in ('fg_tol','fg_cap','restart','pcd_tol'):
+                s[key]=str(DEFAULT[key])
+        else:s['gpu']=int(s['gpu'])
         if not 0<=s['gpu']<=64:raise ValueError('GPU index must be 0–64')
         # Validate controls before boundary preparation, using harmless dummy inlet values.
         configure({},s,{'inlet':dict(type='velocity_inlet',speed_m_s=1.,k=.01,omega=1.),'outlet':dict(type='pressure_outlet',pressure_Pa=0.)},'mesh.npz','run')
         return s
     def build_patches(self):
-        l=self.page(NAMES[2]);self.note(l,'Select one or several faces (Ctrl/Shift or click in the 3D view). Assign a patch name, then edit the boundary type and values once per patch. A patch may include disconnected faces; inlet direction is local inward normal.')
-        split=QSplitter(Qt.Orientation.Horizontal);l.addWidget(split,2);w=QWidget();ll=QVBoxLayout(w);self.face_table=table(['Face ID','Original surface','Area [m²]','BC group']);ll.addWidget(self.face_table,1);r=QHBoxLayout();ll.addLayout(r);self.group=QLineEdit('wall_1');r.addWidget(self.group,1);self.button(r,'Assign selected',self.assign_selected);self.button(ll,'Select all wall faces',self.select_walls);split.addWidget(w)
+        l=self.page(NAMES[2]);self.patch_note=self.note(l,'Select one or several faces (Ctrl/Shift or click in the 3D view). Assign a patch name, then edit the boundary type and values once per patch. A patch may include disconnected faces; inlet direction is local inward normal.')
+        split=QSplitter(Qt.Orientation.Horizontal);l.addWidget(split,2);w=QWidget();ll=QVBoxLayout(w);self.face_table=table(['Face ID','Original surface','Area [m²]','BC group']);ll.addWidget(self.face_table,1);r=QHBoxLayout();ll.addLayout(r);self.group=QLineEdit('wall_1');r.addWidget(self.group,1);self.assign_button=self.button(r,'Assign selected',self.assign_selected);self.button(ll,'Select all wall faces',self.select_walls);split.addWidget(w)
         from .geometry import FaceView
         w=QWidget();vv=QVBoxLayout(w);self.preview_note=self.note(vv,'Original face IDs are preserved after grouping.');self.preview=FaceView(self.select_preview);vv.addWidget(self.preview,1);split.addWidget(w);split.setSizes([650,500]);self.face_table.itemSelectionChanged.connect(self.highlight);self.face_table.itemChanged.connect(self.group_changed)
         self.bc_table=table(['Patch name','Type','Normal speed [m/s]','k [m²/s²]','ω [1/s]','Outlet traction [Pa]','Faces']);l.addWidget(self.bc_table,1);r=QHBoxLayout();l.addLayout(r);self.button(r,'Refresh boundary groups',self.sync_groups);self.button(r,'Check patch assignment',lambda:self.guard(lambda:(self.get_boundaries(),self.status.setText('Boundary assignment is valid.'))));self.physics_changed()
@@ -204,7 +209,7 @@ class UnifiedWorkspace(QWidget):
         for _,n in self.assignments().items():groups[n]=groups.get(n,0)+1
         self._syncing=True;self.bc_table.setRowCount(len(groups))
         for r,(n,count) in enumerate(groups.items()):
-            typ=default_group(n)[1];b=self.bc_cache.get(n,self.default_bc(typ));self.bc_table.setItem(r,0,cell(n,False));cb=combo([('Velocity inlet','inlet'),('Pressure outlet','outlet'),('Wall','wall')],b['type']);self.bc_table.setCellWidget(r,1,cb);cb.currentIndexChanged.connect(self.sync_layers)
+            typ=default_group(n)[1];b=self.bc_cache.get(n,self.default_bc(typ));self.bc_table.setItem(r,0,cell(n,False));cb=combo([('Velocity inlet','inlet'),('Pressure outlet','outlet'),('Wall','wall')]+([('Slip','slip')] if getattr(self,'allow_slip',False) else []),b['type']);self.bc_table.setCellWidget(r,1,cb);cb.currentIndexChanged.connect(self.sync_layers)
             for k,j in [('speed',2),('k',3),('omega',4),('pressure',5)]:self.bc_table.setItem(r,j,cell(b[k]))
             self.bc_table.setItem(r,6,cell(count,False))
         self._syncing=False;self.sync_layers();self.physics_changed()
@@ -237,17 +242,22 @@ class UnifiedWorkspace(QWidget):
         dummy={k:np.zeros((1,3),np.int32) for k in assign};group_faces(dummy,assign,cond,self.physics.currentData());return assign,cond
 
     def build_mesh(self):
-        l=self.page(NAMES[3],True);self.mesh_mode_note=self.note(l,'Scan a Gmsh geometry to enable mesh controls.');self.button(l,'Remesh verified pipe with Gmsh (new project)',lambda:self.guard(self.remesh_pipe));self.note(l,'Surface h sets the tangential mesh size. First layer thickness is measured NORMAL to the wall, not from wall to tet centroid. Select a wall and edit its row or use the batch layer inputs below, then Apply layer settings. The row is authoritative; checking Layer on uses its existing values. Generate again to apply changes.')
-        f=self.form(l);self.bulk_h=self.line(f,'Bulk tetra size [m]',.25);self.cap=self.line(f,'Maximum converted tetrahedra',500000);self.mesh_threads=self.line(f,'Gmsh threads',4);self.layer_smoothing=self.line(f,'Layer smoothing rings (Gmsh)',6)
+        l=self.page(NAMES[3],True);self.mesh_mode_note=self.note(l,'Scan a Gmsh geometry to enable mesh controls.');self.remesh_button=self.button(l,'Remesh verified pipe with Gmsh (new project)',lambda:self.guard(self.remesh_pipe));self.cad_options=QWidget();l.addWidget(self.cad_options)
+        outer=l
+        l=QVBoxLayout(self.cad_options)
+        l.setContentsMargins(0,0,0,0)
+        self.mesh_help=self.note(l,'Surface h sets the tangential mesh size. First layer thickness is measured NORMAL to the wall, not from wall to tet centroid. Select a wall and edit its row or use the batch layer inputs below, then Apply layer settings. The row is authoritative; checking Layer on uses its existing values. Generate again to apply changes.')
+        f=self.mesh_form=self.form(l);self.bulk_h=self.line(f,'Bulk tetra size [m]',.25);self.cap=self.line(self.form(outer),'Maximum tetrahedra',500000);self.mesh_threads=self.line(f,'Gmsh threads',4);self.layer_smoothing=self.line(f,'Layer smoothing rings (Gmsh)',6)
         self.box_enabled=QCheckBox('Refine an internal box');f.addRow(self.box_enabled);self.box_lo=self.line(f,'Box min x,y,z [m]','-0.25,-0.25,8');self.box_hi=self.line(f,'Box max x,y,z [m]','0.25,0.25,12');self.box_h=self.line(f,'Box tetra size [m]',.12)
         self.layer_table=table(['Face ID','BC group','Local surface h [m], 0=bulk','Layer on','First normal thickness [m]','Layers','Growth']);self.layer_table.setMinimumHeight(280);self.layer_table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked|QAbstractItemView.EditTrigger.SelectedClicked|QAbstractItemView.EditTrigger.EditKeyPressed);l.addWidget(self.layer_table,1);r=QHBoxLayout();l.addLayout(r);self.select_layers_button=self.button(r,'Select all walls',self.select_layer_walls);self.apply_layers_button=self.button(r,'Apply layer settings to selection',lambda:self.guard(self.apply_layer_selection));self.disable_layers_button=self.button(r,'Disable selected layers',self.disable_layers)
         r=QHBoxLayout();l.addLayout(r);self.apply_local_button=self.button(r,'Apply local size to selected faces',lambda:self.guard(self.apply_local_selection))
         f=self.form(l);self.bulk_local=self.line(f,'Selected faces: local surface h [m]',0.);self.bulk_first=self.line(f,'Selected walls: first layer thickness normal to wall [m]',.025);self.bulk_layers=self.line(f,'Selected faces: layer count',2);self.bulk_ratio=self.line(f,'Selected faces: growth ratio',1.25);self.layer_total=self.note(l,'');self.note(l,'The batch layer inputs are copied to selected wall rows only when you click Apply layer settings. They do not change local surface h. Gmsh may compress the stack; actual thickness and layer count will be reported after meshing.');
         for w in (self.bulk_first,self.bulk_layers,self.bulk_ratio):w.textChanged.connect(self.update_layer_total)
         self.update_layer_total()
+        l=outer
         r=QHBoxLayout();l.addLayout(r);self.generate_button=self.button(r,'Generate / regenerate mesh',lambda:self.guard(self.generate_mesh));self.button(r,'Stop mesh job',self.stop);self.mesh_info=self.note(l,'Awaiting geometry.');r=QHBoxLayout();l.addLayout(r);self.button(r,'Open prepared mesh in ParaView',lambda:self.guard(self.open_mesh));self.button(r,'Open mesh report',lambda:self.guard(self.open_mesh_report));self.button(l,'Open detailed mesh log',lambda:self.guard(self.open_mesh_log));self.update_mesh_controls()
     def update_mesh_controls(self):
-        cad=bool(self.meta and self.meta.get('source') in ('cad','cylinder') and self.meta.get('source')==self.source.currentData())
+        cad=bool(self.meta and self.meta.get('source') in ('cad','cylinder','sudo90','ahmed25','ve_step') and self.meta.get('source')==self.source.currentData())
         for w in (self.bulk_h,self.mesh_threads,self.layer_smoothing,self.box_enabled,self.box_lo,self.box_hi,self.box_h,self.bulk_local,self.bulk_first,self.bulk_layers,self.bulk_ratio,self.layer_table,self.select_layers_button,self.apply_layers_button,self.disable_layers_button,self.apply_local_button):w.setEnabled(cad)
         self.mesh_mode_note.setText('Gmsh geometry: all mesh controls are editable. Generate again after changes.' if cad else 'FIXED MESH: sizing and layer controls are unavailable. Click Remesh verified pipe with Gmsh above, or scan a CAD geometry. Imported meshes must be remeshed externally.')
     def update_layer_total(self,*_):
@@ -272,7 +282,7 @@ class UnifiedWorkspace(QWidget):
         if not hasattr(self,'layer_table') or self._syncing:return
         self.layer_cache.update(self.current_layers());a=self.assignments();d=self.current_conditions();self.layer_table.setRowCount(len(a))
         for r,(n,group) in enumerate(a.items()):
-            b=self.layer_cache.get(n,dict(h='0',enabled=False,first=self.bulk_first.text(),layers=self.bulk_layers.text(),ratio=self.bulk_ratio.text()));wall=d.get(group,{}).get('type')=='wall';cad=self.meta and self.meta.get('source') in ('cad','cylinder')
+            b=self.layer_cache.get(n,dict(h='0',enabled=False,first=self.bulk_first.text(),layers=self.bulk_layers.text(),ratio=self.bulk_ratio.text()));wall=d.get(group,{}).get('type')=='wall';cad=self.meta and self.meta.get('source') in ('cad','cylinder','sudo90','ahmed25','ve_step')
             for j,v in [(0,n),(1,group),(2,b['h']),(4,b['first']),(5,b['layers']),(6,b['ratio'])]:self.layer_table.setItem(r,j,cell(v,bool(cad) and (j==2 or (wall and j>=4))))
             check=QCheckBox();check.setChecked(bool(b['enabled'] and wall and cad));check.setEnabled(bool(wall and cad));self.layer_table.setCellWidget(r,3,check)
     def select_layer_walls(self):
@@ -305,7 +315,7 @@ class UnifiedWorkspace(QWidget):
         self.require_geometry();self.get_boundaries()
         if self.meta['source'] in ('benchmark','import'):
             self.mesh_key='imported';self.mesh_info.setText('Fixed mesh is ready. To change sizes or layers, first create a Gmsh geometry.');return
-        req=self.mesh_request();self.mesh_key=None;self.prepared_key=None;self.pending_mesh_key=json.dumps(req,sort_keys=True);write(self.project/'mesh_request.json',req);self.mesh_info.setText('Generating bulk mesh and selected wall layers...');self.launch('mesh',[self.mesher_python.text(),'-u','-m','nodals_gui.unified_mesh','mesh',str(self.project/'mesh_request.json')])
+        req=self.mesh_request();self.mesh_key=None;self.prepared_key=None;self.pending_mesh_key=json.dumps(req,sort_keys=True);write(self.project/'mesh_request.json',req);self.mesh_info.setText('Generating bulk mesh and selected wall layers...');self.launch('mesh',[self.solver_python.text() if req.get('structured') else self.mesher_python.text(),'-u','-m','nodals_gui.unified_mesh','mesh',str(self.project/'mesh_request.json')])
     def require_mesh(self):
         self.require_geometry()
         if not (self.project/'raw.npz').is_file() or self.mesh_key is None:raise ValueError('Generate/verify the mesh first')
@@ -345,7 +355,7 @@ class UnifiedWorkspace(QWidget):
         if self.prepared_key is None or self.prepared_key!=json.dumps(req,sort_keys=True):raise ValueError('Geometry/physics/patch controls changed or case not prepared. Prepare again.')
     def save_edits(self):
         self.require_prepared();cfg=json.loads(self.edit_case.toPlainText());base=self.prepared_cfg
-        protected=('mesh','output','boundaries','flow_model','time_scheme','flow_solver','schur','factorization','pcd_cleanup','wall_normal','wall_sampling','bf3','backend','transient_backend','cpu_threads','density','nu','resident_engine','resident_linear')
+        protected=('mesh','output','benchmark_spec','boundaries','flow_model','time_scheme','flow_solver','schur','factorization','pcd_cleanup','wall_normal','wall_sampling','bf3','backend','transient_backend','cpu_threads','ranks','density','nu','resident_engine','resident_linear')
         if any(cfg.get(k)!=base.get(k) for k in protected):raise ValueError('Protected mesh/BC/physics/solver selection changed. Use the corresponding pages and prepare again.')
         if cfg.get('allow_linear_miss') or cfg.get('fixed_iterations'):raise ValueError('This GUI requires converged solves; diagnostic overrides are not enabled.')
         write(self.project/'model.case',cfg);self.review_info.setText('Saved editable case.');return cfg
@@ -354,8 +364,17 @@ class UnifiedWorkspace(QWidget):
         l=self.page(NAMES[5]);r=QHBoxLayout();l.addLayout(r);self.button(r,'Start solve',lambda:self.guard(self.run));self.button(r,'Stop solve',self.stop);self.button(r,'Open latest in ParaView',lambda:self.guard(self.open_solution));self.button(r,'Open result folder',lambda:self.guard(self.open_result));self.run_status=self.note(l,'No simulation yet.')
         r=QHBoxLayout();l.addLayout(r);self.button(r,'Integrate faces / patches',lambda:self.guard(self.current_face_results));self.button(r,'Integrate saved run…',lambda:self.guard(self.saved_face_results));self.auto_faces=QCheckBox('Integrate after convergence');self.auto_faces.setChecked(True);r.addWidget(self.auto_faces);r.addStretch(1)
         split=QSplitter(Qt.Orientation.Vertical);l.addWidget(split,1);self.fig=Figure(figsize=(8,4),layout='constrained');self.ax=self.fig.add_subplot(111);self.canvas=FigureCanvasQTAgg(self.fig);self.canvas.setMinimumHeight(260);split.addWidget(self.canvas);self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.document().setMaximumBlockCount(5000);split.addWidget(self.log);self.results=QPlainTextEdit();self.results.setReadOnly(True);split.addWidget(self.results);split.setSizes([320,160,190]);self.plot([])
+    def solver_command(self,cfg):
+        if cfg.get('resident_engine')=='mpi':return ['-m','cpu_mpi.runner']
+        if cfg.get('resident_engine')=='perf13':
+            return ['-m','perf13.runner','--solver-root',self.scan_req['solver_root']]
+        script='run_resident.py' if cfg.get('resident_engine')=='perf10' else 'run_unified.py'
+        return [str(Path(self.scan_req['solver_root'])/script)]
     def run(self):
-        cfg=self.save_edits();self.run_dir=None;self.history_mtime=None;self.log.clear();self.results.clear();self.plot([]);self.run_status.setText('Starting '+cfg['flow_model']+' / '+cfg['time_scheme']);self.launch('solve',[self.solver_python.text(),'-u',str(Path(self.scan_req['solver_root'])/('run_resident.py' if cfg.get('resident_engine')=='perf10' else 'run_unified.py')),str(self.project/'model.case'),'--gpu',self.fields['gpu'].text(),'--threads',self.fields['threads'].text()])
+        cfg=self.save_edits();self.run_dir=None;self.history_mtime=None;self.log.clear();self.results.clear();self.plot([]);self.run_status.setText('Starting '+cfg['flow_model']+' / '+cfg['time_scheme'])
+        args=(['--cores',str(cfg['ranks'])] if cfg.get('resident_engine')=='mpi' else
+              ['--gpu',self.fields['gpu'].text(),'--threads',self.fields['threads'].text()])
+        self.launch('solve',[self.solver_python.text(),'-u',*self.solver_command(cfg),str(self.project/'model.case'),*args])
     def launch(self,stage,cmd):
         if self.busy():raise RuntimeError('Another job is active')
         self.active=stage;self.buffer='';self.job_dir=self.face_run if stage=='faces' else self.project
@@ -426,7 +445,7 @@ class UnifiedWorkspace(QWidget):
             except Exception:
                 try:d=read(self.run_dir/'failure.json')
                 except Exception:pass
-        ok=code==0 and bool(d.get('converged',False));label='CONVERGED' if ok else 'STOPPED / NOT CONVERGED';self.status.setText(label);self.run_status.setText(label+' • '+str(self.run_dir or self.project));summary={k:v for k,v in d.items() if k in ('converged','steps','nodes','tets','dp','seconds','outlet_flux_error_pct','final_mom_rtol','final_cont_rtol','total_fgmres','resident_engine','resident_linear','bootstrap_simple_steps','dp_Pa','total_picard','max_abs_vertex_un','yp','ports','wall_patches','error','accepted_steps','last_accepted_time')};self.results.setPlainText(label+'\n'+json.dumps(summary,indent=2,default=str))
+        ok=code==0 and bool(d.get('converged',False));label='CONVERGED' if ok else 'STOPPED / NOT CONVERGED';self.status.setText(label);self.run_status.setText(label+' • '+str(self.run_dir or self.project));summary={k:v for k,v in d.items() if k in ('converged','steps','nodes','tets','dp','seconds','outlet_flux_error_pct','final_mom_rtol','final_cont_rtol','total_fgmres','resident_engine','resident_linear','field_precision','residual_audit_ok','bootstrap_simple_steps','dp_Pa','total_picard','max_abs_vertex_un','yp','ports','wall_patches','error','accepted_steps','last_accepted_time','ranks','mean_ms','miups','pressure_misses','total_pcg','worker_mib','pressure_true_abs','pressure_true_rtol','pressure_target_abs','amg_effective_sweeps')};self.results.setPlainText(label+'\n'+json.dumps(summary,indent=2,default=str))
         if ok and self.auto_faces.isChecked() and self.run_dir and (self.run_dir/'checkpoint.npz').is_file():
             run=self.run_dir;QTimer.singleShot(0,lambda:self.auto_integrate(run))
     def auto_integrate(self,run):

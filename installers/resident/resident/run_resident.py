@@ -13,7 +13,24 @@ def validate(c,check_mesh=True):
         raise ValueError('Resident PERF10 supports SIMPLE and FGMRES+SIMPLE full only')
     if c.get('restart_checkpoint') or c.get('initialization','mesh')!='mesh':raise ValueError('Resident integration uses fresh mesh initial conditions')
     b=c.get('boundaries',{});ins=[v for v in b.values() if v['type']=='velocity_inlet'];outs=[v for v in b.values() if v['type']=='pressure_outlet'];walls=[v for v in b.values() if v['type']=='wall_function']
-    if not ins or not outs or not walls or len(ins)+len(outs)+len(walls)!=len(b):raise ValueError('Require inlet(s), outlet(s), physical wall(s); slip not enabled for resident candidate')
+    slip={n for n,v in b.items() if v['type']=='slip'}
+    bench=c.get('benchmark_spec',{})
+    step=bench.get('id') in ('vogel_eaton_step','vogel_eaton_step_3h')
+    if bench.get('id')=='vogel_eaton_step_3h' and bench.get('sides')!='slip':
+        raise ValueError('The 3H step requires two slip sides')
+    if step:
+        side=bench.get('sides')
+        if side not in ('wall_function','zero_velocity','slip') or slip!=({'left','right'} if side=='slip' else set()):
+            raise ValueError('Step sidewall selection and slip patches disagree')
+        for key in ('left','right'):
+            patch=b.get(key,{})
+            if patch.get('type')!=('slip' if side=='slip' else 'wall_function') or patch.get('velocity_constraint')!=('zero' if side=='zero_velocity' else None):
+                raise ValueError('Prepare the step again after changing the sidewalls')
+    elif slip and (bench.get('id')!='ahmed_body_25' or
+                 slip!={'tunnel_roof','tunnel_side0','tunnel_side1','ground_upstream_slip'}):
+        raise ValueError('Unsupported resident slip patches')
+    if not ins or not outs or not walls or len(ins)+len(outs)+len(walls)+len(slip)!=len(b):
+        raise ValueError('Require inlets, outlets and physical walls with supported patch types')
     if any(float(v.get('pressure_Pa',0.))!=0. for v in outs):raise ValueError('Resident candidate requires zero outlet traction on every outlet; use assembled solver for independent nonzero outlet pressures')
     k,om=float(ins[0]['k']),float(ins[0]['omega'])
     if not all(math.isfinite(z) and z>0 for z in (k,om)):raise ValueError('Positive inlet k and omega required')
@@ -31,20 +48,30 @@ def validate(c,check_mesh=True):
             # Avoid silently ignoring a named BC or a slip wall. The validated unified importer supplies these arrays.
             X,E=m['X'],m['E'];u=m['inlet_velocity'];u0=m['initial_velocity'];wall=m['wall_faces'];ip=m['inlet_faces'];op=m['outlet_faces']
             if X.ndim!=2 or X.shape[1]!=3 or E.ndim!=2 or E.shape[1]!=4 or len(E)==0 or u.shape!=X.shape or u0.shape!=X.shape or not all(np.isfinite(x).all() for x in (X,u,u0)):raise ValueError('Invalid resident mesh or initial fields')
+            if bench.get('id')=='vogel_eaton_step_3h':
+                width=3*.0381
+                if not math.isclose(bench.get('width_m',0.),width) or not np.isclose(np.ptp(X[:,2]),width,atol=1e-7):
+                    raise ValueError('Expected the 3H slip step mesh')
+                for name,z in [('left',-width/2),('right',width/2)]:
+                    if 'patch_'+name not in m or not np.allclose(X[m['patch_'+name],2],z,atol=2e-7,rtol=0):
+                        raise ValueError('Misplaced slip side '+name)
             def keys(f):return {tuple(x) for x in np.sort(f,axis=1)}
             for name,bc in b.items():
-                pre={'wall_function':'patch_','velocity_inlet':'inlet_patch_','pressure_outlet':'outlet_patch_'}[bc['type']]
+                pre={'wall_function':'patch_','slip':'patch_','velocity_inlet':'inlet_patch_','pressure_outlet':'outlet_patch_'}[bc['type']]
                 if pre+name not in m:raise ValueError('Resident mesh missing named boundary '+name)
             for typ,faces,pre in [('wall_function',wall,'patch_'),('velocity_inlet',ip,'inlet_patch_'),('pressure_outlet',op,'outlet_patch_')]:
                 expected=keys(faces);used=set()
                 for name,bc in b.items():
-                    if bc['type']==typ:
+                    if bc['type']==typ or (typ=='wall_function' and bc['type']=='slip'):
                         f=keys(m[pre+name]);
                         if used&f:raise ValueError('Overlapping resident patches')
                         used|=f
                 if used!=expected:raise ValueError('Resident boundary coverage mismatch: '+typ)
+            physical=keys(wall)
+            for name in slip:physical-=keys(m['patch_'+name])
             for key in ('traction_faces','turbulence_wall_faces'):
-                if key in m and keys(m[key])!=keys(wall):raise ValueError('Resident candidate requires all walls physical')
+                if slip and key not in m:raise ValueError('Missing physical face subset '+key)
+                if key in m and keys(m[key])!=physical:raise ValueError('Wrong physical wall coverage for '+key)
     return k,1./om
 
 def translated(c):
@@ -57,14 +84,14 @@ def translated(c):
     return d
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('case',type=Path);p.add_argument('--gpu',type=int,default=1);p.add_argument('--threads',type=int,default=16);p.add_argument('--outer',type=int);p.add_argument('--fixed',action='store_true');p.add_argument('--solver',choices=['simple','fgmres']);a=p.parse_args()
-    c=json.loads(a.case.read_text());c['mesh']=str((ROOT/Path(c['mesh']).expanduser()).resolve());c['output']=str((ROOT/Path(c['output']).expanduser()).resolve())
+    p=argparse.ArgumentParser();p.add_argument('--solver-root',type=Path,default=ROOT);p.add_argument('case',type=Path);p.add_argument('--gpu',type=int,default=1);p.add_argument('--threads',type=int,default=16);p.add_argument('--outer',type=int);p.add_argument('--fixed',action='store_true');p.add_argument('--solver',choices=['simple','fgmres']);a=p.parse_args()
+    c=json.loads(a.case.read_text());c['mesh']=str((a.solver_root/Path(c['mesh']).expanduser()).resolve());c['output']=str((a.solver_root/Path(c['output']).expanduser()).resolve())
     if a.outer is not None:c['outer_maxiter']=a.outer
     if a.fixed:c['fixed_iterations']=True
     if a.solver:c['flow_solver']=a.solver
     if not 1<=a.threads<=256 or a.gpu<0:raise ValueError('Invalid hardware controls')
     validate(c);d=translated(c);d.update(cpu_threads=a.threads,host_threads=a.threads,wall_threads=a.threads)
-    conf=json.loads((ROOT/'resident_perf10_location.json').read_text());r=Path(conf['module']);wall=r/'wall_sst'
+    conf=json.loads((a.solver_root/'resident_perf10_location.json').read_text());r=Path(conf['module']);wall=r/'wall_sst'
     if not (wall/'build/libsimple.so').is_file() or not (r/'RESIDENT_NATIVE_TEST.ok').is_file():raise RuntimeError('Resident backend not installed/tested; run M4 installer')
     prefix=Path(d['output']);out=prefix.with_name(prefix.name+'_perf10_'+d['resident_linear']+'_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'));out.mkdir(parents=True);d['output']=str(out)
     (out/'launch.case').write_text(json.dumps(d,indent=2)+'\n');(out/'case.json').write_text(json.dumps(d,indent=2)+'\n')
@@ -72,7 +99,14 @@ def main():
     print('OUTPUT',out,flush=True);print('RESIDENT_ENGINE PERF10',d['resident_linear'],'two audited SIMPLE bootstrap steps',flush=True)
     with (out/'run.log').open('w') as log:
         cmd=[sys.executable,'-u',str(wall/'resident_worker.py'),str(out/'launch.case')]
-        proc=subprocess.Popen(cmd,cwd=wall,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+        cwd=wall
+        bench=d.get('benchmark_spec',{})
+        if bench.get('id')=='vogel_eaton_step' and bench.get('sides')=='zero_velocity':
+            cwd=Path.cwd()
+            if not (cwd/'nodals_gui/step_worker.py').is_file():
+                raise RuntimeError('Launch this no-slip case from the LiteSolve-A app directory')
+            cmd=[sys.executable,'-u','-m','nodals_gui.step_worker',str(wall),str(out/'launch.case')]
+        proc=subprocess.Popen(cmd,cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
         for line in proc.stdout:print(line,end='',flush=True);log.write(line);log.flush()
         rc=proc.wait()
     if rc in (0,3) and (out/'result.json').is_file():print('RESULT',out/'result.json',flush=True)

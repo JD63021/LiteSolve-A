@@ -26,6 +26,10 @@ class FaceView(QWidget):
             for tag,actor in self.actors.items():
                 if actor==a:self.select(tag);break
     def load(self,path):
+        # VTK builds using X11 may abort the process before raising an exception.
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() in ('offscreen','minimal'):
+            raise RuntimeError('The interactive VTK view requires a desktop display')
         self.initialize();self.renderer.RemoveAllViewProps();self.actors={}
         from vtkmodules.vtkCommonCore import vtkPoints
         from vtkmodules.vtkCommonDataModel import vtkPolyData,vtkCellArray

@@ -60,6 +60,7 @@ def main():
         shutil.copy2(ROOT/'tools'/name, solver/name)
     shutil.copytree(ROOT/'app', app, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     shutil.copytree(ROOT/'legacy_adaptive', adaptive, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    shutil.copy2(ROOT/'installers/resident/resident/run_resident.py',app/'perf13/resident_policy.py')
     # The original M4.1 gate stages the M1–M3 tests and its own resident tests.
     t = app/'unified_gui_tests'
     t.mkdir()

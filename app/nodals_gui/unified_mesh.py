@@ -10,7 +10,18 @@ from .unified_layer_audit import measure_columns
 
 def cad_model(g,req):
     g.model.add('fluid')
-    if req['source']=='cylinder':
+    if req['source']=='ve_step':
+        from .step_mesh import geometry,STEP_ID
+        return geometry(g,req.get("step_id",STEP_ID))
+    if req['source']=='ahmed25':
+        from .ahmed_mesh import geometry
+        return geometry(g)
+    if req['source']=='sudo90':
+        from .unified_sudo import add_solid, spec
+        if req['diameter']!=spec()['diameter_m'] or req['length']!=spec()['length_m']:
+            raise ValueError('Unsupported Sudo bend dimensions')
+        add_solid(g.model.occ)
+    elif req['source']=='cylinder':
         D=positive(req['diameter'],'Diameter');L=positive(req['length'],'Length');g.model.occ.addCylinder(0,0,0,0,0,L,D/2)
     else:
         g.option.setString('Geometry.OCCTargetUnit','M');g.model.occ.importShapes(str(Path(req['path']).resolve()))
@@ -25,6 +36,9 @@ def cad_model(g,req):
             if g.model.getType(2,t)=='Plane':
                 typ='inlet' if abs(center[2])<1e-8*max(1,L) else 'outlet';label=typ
             else:label='wall_'+str(t)
+        if req['source']=='sudo90':
+            from .unified_sudo import face_name
+            label,typ=face_name(g.model.getType(2,t),center)
         faces.append(dict(id=str(t),label=label,suggested=typ,area=float(g.model.occ.getMass(2,t)),center=center,type=g.model.getType(2,t)))
     return dict(volume=v,volume_m3=float(g.model.occ.getMass(3,v)),faces=faces,bounds=list(g.model.getBoundingBox(3,v)),gmsh_version=g.__version__)
 
@@ -94,7 +108,7 @@ def cylinder_distances(meta,req):
     return {kinds['wall']:f'sqrt({r}*{r})',kinds['inlet']:'sqrt(z*z)',kinds['outlet']:f'sqrt({z}*{z})'}
 
 
-def mesh_sizes(g,h,local,box=None,threads=4,exact_distances=None):
+def mesh_sizes(g,h,local,box=None,threads=4,exact_distances=None,analytic_kind='analytic_cylinder',ahmed=None):
     g.option.setNumber('Mesh.ElementOrder',1);g.option.setNumber('Mesh.Algorithm',6);g.option.setNumber('Mesh.Algorithm3D',1)
     g.option.setNumber('General.NumThreads',threads);g.option.setNumber('Mesh.MeshSizeMax',h)
     g.option.setNumber('Mesh.MeshSizeMin',min([h]+[float(v) for v in local.values() if float(v)>0]+([float(box['h'])] if box else []))*.1)
@@ -107,7 +121,7 @@ def mesh_sizes(g,h,local,box=None,threads=4,exact_distances=None):
             expr=exact_distances.get(str(name))
             if expr is not None:
                 d=f.add('MathEval');f.setString(d,'F',expr)
-                policy[str(name)]={'kind':'analytic_cylinder','expression':expr}
+                policy[str(name)]={'kind':analytic_kind,'expression':expr}
             else:
                 d=f.add('Distance');f.setNumbers(d,'SurfacesList',[int(name)]);f.setNumber(d,'Sampling',40)
                 policy[str(name)]={'kind':'sampled_CAD','sampling':40}
@@ -121,6 +135,9 @@ def mesh_sizes(g,h,local,box=None,threads=4,exact_distances=None):
         t=f.add('Box');f.setNumber(t,'VIn',min(h,v));f.setNumber(t,'VOut',h)
         for ax,lo,hi in zip('XYZ',a,b):f.setNumber(t,ax+'Min',float(lo));f.setNumber(t,ax+'Max',float(hi))
         f.setNumber(t,'Thickness',h);ids.append(t)
+    if ahmed:
+        from .ahmed_mesh import sizing
+        policy['ahmed']=sizing(g,*ahmed,h,ids)
     if ids:t=f.add('Min');f.setNumbers(t,'FieldsList',ids);f.setAsBackgroundMesh(t)
     return policy
 
@@ -183,12 +200,20 @@ def from_import(g,req,out):
             faces[name]=np.concatenate([surface(g,t,ix) for t in g.model.getEntitiesForPhysicalGroup(2,tag)])
     if len(E)>cap:raise ValueError('Cell cap exceeded')
     E,faces,audit=audit_mesh(X,E,faces);meta=dict(source=req['source'],signature=mesh_fingerprint(path),faces=[dict(id=n,label=n,suggested='inlet' if n.lower().startswith('in') else 'outlet' if n.lower().startswith('out') else 'wall',area=r['area'],type='Mesh patch') for n,r in audit['faces'].items()],audit=audit,parent_counts=source)
+    if req.get('ahmed_archive'):
+        from .ahmed_mesh import KINDS
+        if set(faces)!=set(KINDS) or len(E)!=613056:raise ValueError('Wrong Ahmed A8 archive')
+        for f in meta['faces']:f['suggested']=KINDS[f['label']]
     save_raw(out/'raw.npz',X,E,faces);save_preview(out,X,faces,meta);write(out/'mesh_report.json',audit)
 
 
 def benchmark(req,out):
     root=Path(req['solver_root']);kind=req.get('benchmark','laminar');cfg=read(root/'cases_unified'/f'{kind}_pipe.case');path=(root/Path(cfg['mesh'])).resolve();X,E,faces=load_npz(path,cfg['boundaries']);E,faces,audit=audit_mesh(X,E,faces)
     meta=dict(source='benchmark',benchmark=kind,signature=mesh_fingerprint(path),reference=cfg.get('reference'),faces=[dict(id=n,label=n,suggested='inlet' if b['type']=='velocity_inlet' else 'outlet' if b['type']=='pressure_outlet' else 'wall',area=audit['faces'][n]['area'],type='Mesh patch',bc=b) for n,b in cfg['boundaries'].items()],audit=audit)
+    if req.get('ahmed_archive'):
+        from .ahmed_mesh import KINDS
+        if set(faces)!=set(KINDS) or len(E)!=613056:raise ValueError('Wrong Ahmed A8 archive')
+        for f in meta['faces']:f['suggested']=KINDS[f['label']]
     save_raw(out/'raw.npz',X,E,faces);save_preview(out,X,faces,meta);write(out/'mesh_report.json',audit)
 
 
@@ -196,8 +221,8 @@ def cad_scan(g,req,out):
     meta=cad_model(g,req);meta['source']=req['source'];meta['source_settings']={k:req.get(k) for k in ('path','diameter','length')};meta['signature']=mesh_fingerprint(req['path']) if req['source']=='cad' else None
     # Cylinder preview size uses transverse dimension so even long pipes display correctly.
     b=np.array(meta['bounds']);d=b[3:]-b[:3];h=max(min(d[d>0])/12,np.linalg.norm(d)/120)
-    if req['source']=='cylinder':h=min(h,float(req['diameter'])/5)
-    mesh_sizes(g,h,{});g.model.mesh.generate(2);X,ix=nodes(g);faces={f['id']:surface(g,f['id'],ix) for f in meta['faces']};save_preview(out,X,faces,meta)
+    if req['source'] in ('cylinder','sudo90'):h=min(h,float(req['diameter'])/5)
+    mesh_sizes(g,h,{f['id']:.032 for f in meta['faces'] if f['label'].startswith('body_')} if req['source']=='ahmed25' else {});g.model.mesh.generate(2);X,ix=nodes(g);faces={f['id']:surface(g,f['id'],ix) for f in meta['faces']};save_preview(out,X,faces,meta)
 
 
 def cad_mesh(g,req,out):
@@ -209,8 +234,18 @@ def cad_mesh(g,req,out):
     # All raw surfaces remain distinct physical entities, even when grouped for BCs later.
     for f in meta['faces']:
         t=int(f['id']);g.model.setPhysicalName(2,g.model.addPhysicalGroup(2,[t]),'face_'+str(t))
-    v=meta['volume'];g.model.setPhysicalName(3,g.model.addPhysicalGroup(3,[v]),'fluid')
-    policy=mesh_sizes(g,h,req['local'],req.get('box'),integer(req.get('mesh_threads',4),'Mesh threads',1,64),exact_distances=cylinder_distances(meta,req));g.model.mesh.generate(3)
+    v=meta['volume'];g.model.setPhysicalName(3,g.model.addPhysicalGroup(3,meta.get('volumes',[v])),'fluid')
+    distances=cylinder_distances(meta,req)
+    if req['source']=='sudo90':
+        from .unified_sudo import sizing_fields
+        distances=sizing_fields(meta,req['local'])
+    if req['source']=='ve_step':
+        from .step_mesh import distances as step_distances
+        distances=step_distances(meta)
+        for f in meta['faces']:
+            if f['suggested']=='slip' and req.get('layers',{}).get(f['id'],{}).get('enabled'):
+                raise ValueError('Slip sides cannot have wall layers')
+    policy=mesh_sizes(g,h,req['local'],req.get('box'),integer(req.get('mesh_threads',4),'Mesh threads',1,64),exact_distances=distances,analytic_kind='analytic_step' if req['source']=='ve_step' else 'analytic_bend' if req['source']=='sudo90' else 'analytic_cylinder',ahmed=(meta,req) if req['source']=='ahmed25' else None);g.model.mesh.generate(3)
     g.write(str(out/'gmsh_bulk.msh'));print('MESH_BULK_READY',out/'gmsh_bulk.msh',flush=True)
     plugin_layers(g,meta,req.get('layers',{}),req.get('layer_smoothing',6));g.write(str(out/'gmsh_final.msh'));print('MESH_HYBRID_READY',out/'gmsh_final.msh',flush=True)
     X,ix=nodes(g);print('MESH_CHECK_PARENTS_AND_SPLIT',flush=True);E,parent,counts=volume(g,ix,cap)
@@ -230,6 +265,10 @@ def cad_mesh(g,req,out):
             r.update(measured.get(name,{}));print('BL_MEASURED',name,r,flush=True)
             if coverage<99.:raise ValueError(f'Boundary layer coverage for face {name}: {coverage:.2f}%; layer insertion not accepted. See BL_MEASURED above.')
     audit['local_size_policy']=policy
+    if req['source']=='ahmed25':
+        from .ahmed_mesh import wall_stats
+        audit['body_centroid_distance_m']=wall_stats(meta,faces,index,E,X)
+        print('AHMED_BODY_CENTROID_M quantiles 0 10 50 90 100',audit['body_centroid_distance_m'],flush=True)
     if req['source']=='cylinder':
         side=next(f['id'] for f in meta['faces'] if f['suggested']=='wall')
         rows=pipe_wall_bins(X,E,faces[side],index,float(req['diameter']),float(req['length']))
@@ -273,7 +312,13 @@ def write_wall_bins(path,rows):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('action',choices=['scan','mesh']);p.add_argument('request',type=Path);a=p.parse_args();req=read(a.request);out=a.request.parent
-    if req['source']=='benchmark':
+    if req.get('structured') and req['source']=='ve_step':
+        from . import step_mesh
+        step_mesh.run(req,out,a.action=='scan')
+    elif req.get('structured'):
+        from . import symmetric_mesh
+        symmetric_mesh.run(req,out,a.action=='scan')
+    elif req['source']=='benchmark':
         if a.action!='scan':raise ValueError('Benchmark already meshed')
         benchmark(req,out)
     elif req['source']=='import' and Path(req['path']).suffix.lower()=='.npz':from_import(None,req,out)

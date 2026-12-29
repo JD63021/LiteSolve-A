@@ -8,7 +8,7 @@ from scipy.sparse.csgraph import connected_components
 
 LOCAL=np.array([[1,2,3],[0,2,3],[0,1,3],[0,1,2]])
 MODES={'segregated':('simple','simple','full',False), 'simple_lower':('fgmres','simple','lower',False), 'simple_full':('fgmres','simple','full',False),'pcd_lower':('fgmres','pcd','lower',False),'pcd_full':('fgmres','pcd','full',False),'hybrid':('fgmres','pcd','full',True),'fast':('fgmres','simple','full',False)}
-MODES.update(resident_simple=('simple','simple','full',False),resident_coupled=('fgmres','simple','full',False))
+MODES.update(mpi_simple=('simple','simple','full',False),perf13_simple=('simple','simple','full',False),resident_simple=('simple','simple','full',False),resident_coupled=('fgmres','simple','full',False))
 DEFAULT=dict(physics='laminar',scheme='steady',mode='simple_full',wall='dcc',backend='gpu',gpu=1,threads=16,density=1.,nu=.01,outer=800,outer_tol=1e-5,global_tol=1e-3,fg_tol=1e-3,fg_cap=240,restart=24,smoother='l1jacobi',fast_smoother='point',relax=.7,dt=5.,end=50.,picard_tol=1e-4,picard_cap=25,report=5,vtu=10,pcd_tol=1e-7)
 
 def read(p):return json.loads(Path(p).read_text())
@@ -90,6 +90,7 @@ def group_faces(faces,assign,conditions,physics):
             p=float(b['pressure']);
             if not math.isfinite(p):raise ValueError('Outlet traction must be finite')
             bcs[n]=dict(type='pressure_outlet',pressure_Pa=p)
+        elif typ=='slip' and physics=='rans':bcs[n]=dict(type='slip')
         elif typ=='wall':bcs[n]=dict(type='wall_function' if physics=='rans' else 'no_slip',monitor_traction=True)
         else:raise ValueError('Unsupported boundary '+str(typ))
     if not {'velocity_inlet','pressure_outlet',('wall_function' if physics=='rans' else 'no_slip')}<=set(b['type'] for b in bcs.values()):raise ValueError('Need at least one inlet, outlet and wall')
@@ -98,18 +99,24 @@ def group_faces(faces,assign,conditions,physics):
 def configure(base,s,bcs,mesh,output):
     s={**DEFAULT,**s};physics=s['physics'];scheme=s['scheme'];mode=s['mode']
     if physics not in ('laminar','rans') or scheme not in ('steady','bdf1','bdf2') or mode not in MODES:raise ValueError('Invalid physics/solver choice')
-    resident=mode in ('resident_simple','resident_coupled')
+    resident=mode in ('resident_simple','resident_coupled','perf13_simple')
+    mpi=mode=='mpi_simple'
+    if mpi!=(s['backend']=='mpi'):
+        raise ValueError('Choose CPU MPI SIMPLE with the MPI backend')
+    if mpi and (physics!='rans' or scheme!='steady' or s['wall']!='bf3'):
+        raise ValueError('CPU MPI SIMPLE requires steady RANS and BF3')
     if resident:
-        if physics!='rans' or scheme!='steady' or s['backend']!='gpu' or s['wall']!='bf3':raise ValueError('Resident PERF10: choose steady RANS, GPU and BF3 centroid wall correction')
-        if int(s['outer'])<4 or int(s['restart'])>64:raise ValueError('Resident PERF10 needs outer cap >=4 and restart <=64')
+        if physics!='rans' or scheme!='steady' or s['backend']!='gpu' or s['wall']!='bf3':raise ValueError('Resident SIMPLE requires steady RANS, GPU and BF3 centroid wall correction')
+        if int(s['outer'])<4 or int(s['restart'])>64:raise ValueError('Resident solver needs outer cap >=4 and restart <=64')
+    if resident or mpi:
         ins=[v for v in bcs.values() if v['type']=='velocity_inlet']
-        if any(float(v.get('pressure_Pa',0.))!=0. for v in bcs.values() if v['type']=='pressure_outlet'):raise ValueError('Resident candidate: only zero outlet traction; select assembled for independent pressures')
-        if ins and any(not math.isclose(float(v['k']),float(ins[0]['k']),rel_tol=1e-12) or not math.isclose(float(v['omega']),float(ins[0]['omega']),rel_tol=1e-12) for v in ins):raise ValueError('Resident candidate requires common inlet k and omega')
+        if any(float(v.get('pressure_Pa',0.))!=0. for v in bcs.values() if v['type']=='pressure_outlet'):raise ValueError('Benchmark solver: only zero outlet traction; select assembled for independent pressures')
+        if ins and any(not math.isclose(float(v['k']),float(ins[0]['k']),rel_tol=1e-12) or not math.isclose(float(v['omega']),float(ins[0]['omega']),rel_tol=1e-12) for v in ins):raise ValueError('Benchmark solver requires common inlet k and omega')
     if physics=='rans' and (scheme!='steady' or mode in ('fast','pcd_lower','pcd_full')):raise ValueError('RANS supports steady SIMPLE or hybrid only in this GUI')
     if scheme!='steady' and mode=='segregated':raise ValueError('Transient requires coupled flow solver')
     if mode=='fast' and (scheme=='steady' or physics!='laminar'):raise ValueError('Fast monolithic is transient laminar only')
     if scheme!='steady' and mode in ('pcd_lower','pcd_full'):raise ValueError('Transient GUI supports validated SIMPLE and hybrid modes')
-    if s['backend'] not in ('cpu','gpu') or s['wall'] not in ('bf3','dcc') or s['smoother'] not in ('l1jacobi','mcgs') or s['fast_smoother'] not in ('point','block','asm'):raise ValueError('Unsupported backend/smoother')
+    if s['backend'] not in ('cpu','gpu','mpi') or s['wall'] not in ('bf3','dcc') or s['smoother'] not in ('l1jacobi','mcgs') or s['fast_smoother'] not in ('point','block','asm'):raise ValueError('Unsupported backend/smoother')
     def tol(k):
         v=positive(s[k],k)
         if v>=1:raise ValueError(k+' must be <1')
@@ -118,7 +125,7 @@ def configure(base,s,bcs,mesh,output):
     for key in ('reference','inlet_speed','restart_checkpoint','potential_initial_file','initial_file','section_nodes','adaptive_sampling','flow_m3_s'):c.pop(key,None)
     threads=integer(s['threads'],'threads',1,256);rel=positive(s['relax'],'Relaxation');
     if rel>1:raise ValueError('Relaxation must be <=1')
-    c.update(flow_model=physics,time_scheme=scheme,flow_solver=solver,schur=schur,factorization=factor,pcd_cleanup=clean,pcd_aux_solver='vcycle' if clean else 'pcg',pcd_aux_rtol=tol('pcd_tol'),backend=s['backend'],mesh=str(Path(mesh).resolve()),output=str(Path(output).resolve()),boundaries=bcs,density=positive(s['density'],'Density'),nu=positive(s['nu'],'Viscosity'),initialization='mesh',wall_sampling='centroid' if physics=='rans' else 'none',wall_normal=s['wall'] if physics=='rans' else 'bf3',bf3=physics=='rans',outer_maxiter=integer(s['outer'],'Outer cap',1,1000000),outer_rtol=tol('outer_tol'),global_rtol=tol('global_tol'),flow_relaxation=rel,relaxation=rel,fgmres_rtol=tol('fg_tol'),fgmres_maxiter=integer(s['fg_cap'],'FG cap',1,10000),fgmres_restart=integer(s['restart'],'Restart',2,128),cpu_threads=threads,host_threads=threads,wall_threads=threads,adaptive_threads=min(threads,8),unified_amg='nodals',unified_amg_smoother=s['smoother'],amg_backend='legacy',amg_refresh='cached',fixed_iterations=False,allow_linear_miss=False,live_monitor=False,pipe50_diagnostics=False,g4b_backend='host',g4c2=False,g4d1=False,g4c_schur=False,compact_segregated=False,persistent_flow=False,report_every=integer(s['report'],'Report interval',1,100000),vtu_every=integer(s['vtu'],'VTU interval',1,100000),force_every=20,checkpoint_every=50,coupled_amg_cycles=1,coupled_amg_rebuild=10,coupled_momentum_sweeps=4,coupled_momentum_damping=.8,transient_backend='fast_mono' if mode=='fast' else 'assembled')
+    c.update(flow_model=physics,time_scheme=scheme,flow_solver=solver,schur=schur,factorization=factor,pcd_cleanup=clean,pcd_aux_solver='vcycle' if clean else 'pcg',pcd_aux_rtol=tol('pcd_tol'),backend=s['backend'],mesh=str(Path(mesh).resolve()),output=str(Path(output).resolve()),boundaries=bcs,density=positive(s['density'],'Density'),nu=positive(s['nu'],'Viscosity'),initialization='mesh',wall_sampling='centroid' if physics=='rans' else 'none',wall_normal=s['wall'] if physics=='rans' else 'bf3',bf3=physics=='rans',outer_maxiter=integer(s['outer'],'Outer cap',1,1000000),outer_rtol=tol('outer_tol'),global_rtol=tol('global_tol'),flow_relaxation=rel,relaxation=rel,fgmres_rtol=tol('fg_tol'),fgmres_maxiter=integer(s['fg_cap'],'FG cap',1,10000),fgmres_restart=integer(s['restart'],'Restart',2,128),cpu_threads=threads,host_threads=threads,wall_threads=threads,adaptive_threads=min(threads,8),unified_amg='nodals',unified_amg_smoother=s['smoother'],amg_backend='legacy',amg_refresh='cached',fixed_iterations=False,allow_linear_miss=False,live_monitor=False,pipe50_diagnostics=False,g4b_backend='host',g4c2=False,g4d1=False,g4c_schur=False,compact_segregated=False,persistent_flow=False,report_every=integer(s['report'],'Report interval',1,100000),vtu_every=integer(s['vtu'],'VTU interval',1,100000),force_every=20,checkpoint_every=integer(s.get('checkpoint_every',50),'Checkpoint interval',1,1000000),coupled_amg_cycles=1,coupled_amg_rebuild=10,coupled_momentum_sweeps=4,coupled_momentum_damping=.8,transient_backend='fast_mono' if mode=='fast' else 'assembled')
     if physics=='rans':
         first=next(b for b in bcs.values() if b['type']=='velocity_inlet');c.update(inlet_k=first['k'],inlet_tau=1/first['omega'],scalar_rtol=1e-3,scalar_maxiter=150)
     else:c.update(pressure_cache_p1=False,pressure_cache_p2=False,scalar_execution='mixed',nut_projection='baseline')
@@ -126,7 +133,14 @@ def configure(base,s,bcs,mesh,output):
         dt=positive(s['dt'],'Time step');end=positive(s['end'],'End time');steps=round(end/dt)
         if steps<1 or steps>1000000 or not math.isclose(end/dt,steps,rel_tol=0,abs_tol=1e-8):raise ValueError('End time must be an integer multiple of dt')
         c.update(dt=dt,n_steps=steps,picard_rtol=tol('picard_tol'),picard_atol=1e-10,picard_maxiter=integer(s['picard_cap'],'Picard cap',1,1000),transient_initial='rest',transient_relaxation=1.,fast_smoother=s['fast_smoother'],fast_interp_width=2,fast_refresh=0,fast_restart=c['fgmres_restart'],fast_cuda_graph=True,verbose_picard=False,audit_steady_assembly=True)
-    if resident:c.update(resident_engine='perf10',resident_linear='simple' if mode=='resident_simple' else 'fgmres')
+    if mpi:
+        from cpu_mpi.settings import configure_mpi
+        return configure_mpi(c,s.get('mpi_controls'))
+    if resident:
+        c.update(resident_engine='perf13' if mode=='perf13_simple' else 'perf10',
+                 resident_linear='fgmres' if mode=='resident_coupled' else 'simple')
+        if mode=='perf13_simple':
+            c.update(perf11_fp32=True,wall_quadrature='duffy_27_36',stabilization_metric='legacy')
     else:
         c.pop('resident_engine',None);c.pop('resident_linear',None)
     return c
