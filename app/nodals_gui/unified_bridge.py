@@ -18,7 +18,11 @@ def pressure_factor(value):
 def prepare(root,project):
     root=Path(root).resolve();project=Path(project).resolve();req=read(project/'prepare.json');s=req['settings']
     mpi=s.get('mode')=='mpi_simple'
-    bundled=mpi or (s.get('bundled_rans') and s.get('mode') in ('perf13_simple','resident_simple','resident_coupled') and 'benchmark_spec' in req)
+    general=s.get('case_kind')=='general_rans'
+    if general and ('benchmark_spec' in req or not s.get('bundled_rans') or
+                    s.get('mode') not in ('mpi_simple','perf13_simple','resident_simple','resident_coupled')):
+        raise ValueError('Select a bundled RANS solver for a custom case.')
+    bundled=general or mpi or (s.get('bundled_rans') and s.get('mode') in ('perf13_simple','resident_simple','resident_coupled') and 'benchmark_spec' in req)
     if bundled:
         from cpu_mpi.benchmark_mesh import build_mesh
         base={}
@@ -32,10 +36,17 @@ def prepare(root,project):
         from unified.multiport import topology
         # Base settings from the actual frozen solver template, not a reimplementation.
         base=read(root/'cases_unified'/('rans_pipe.case' if s['physics']=='rans' else 'laminar_pipe.case'))
-    X,E,faces=load_npz(project/'raw.npz');E,faces,audit=audit_mesh(X,E,faces);groups,bcs=group_faces(faces,req['assignments'],req['conditions'],s['physics'])
+    X,E,faces=load_npz(project/'raw.npz')
+    outward={} if general else None
+    E,faces,audit=audit_mesh(X,E,faces,outward_vectors=outward)
+    groups,bcs=group_faces(faces,req['assignments'],req['conditions'],s['physics'])
     mesh_path=project/f'mesh_prepared_{time.time_ns()}.npz'
     cfg=configure(base,s,bcs,mesh_path,project/'runs'/'solution')
-    if bundled:
+    report=dict(audit=audit,groups={k:len(v) for k,v in groups.items()},conditions=bcs)
+    if general:
+        from .general_rans import prepare_ports
+        m,report['inlets']=prepare_ports(X,E,groups,cfg,req['assignments'],outward)
+    elif bundled:
         m=build_mesh(X,E,groups,cfg,req.get('benchmark_spec',{}))
     else:
         m=build_mesh(X,E,groups,cfg)
@@ -59,7 +70,7 @@ def prepare(root,project):
         cfg['pressure_relaxation']=pressure_factor(s['pressure_relaxation'])
     tmp=mesh_path.with_suffix('.tmp.npz');np.savez(tmp,**m);tmp.replace(mesh_path);write(project/'model.case',cfg)
     from .solver_adapter import write_mesh_vtu
-    write_mesh_vtu(project/'mesh.vtu',m['X'],m['E']);write(project/'boundary_report.json',dict(audit=audit,groups={k:len(v) for k,v in groups.items()},conditions=bcs))
+    write_mesh_vtu(project/'mesh.vtu',m['X'],m['E']);write(project/'boundary_report.json',report)
     if s['physics']=='rans' and 'benchmark_spec' in req and (project/'mesh_request.json').is_file():
         # Keep the controls paired with this version of the prepared mesh.
         write(mesh_path.with_suffix('.mesh.json'),read(project/'mesh_request.json'))

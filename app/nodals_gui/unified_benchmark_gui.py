@@ -54,7 +54,7 @@ class BenchmarkBase(UnifiedWorkspace):
         super().build_physics()
         page=self.pages.widget(1).widget()
         form=page.findChild(QFormLayout)
-        if self.benchmark_id in BENCHMARKS:
+        if self.benchmark_id in BENCHMARKS or getattr(self,'general_rans',False):
             from cpu_mpi.settings import physical_cores
             self.mode.addItem('CPU MPI SIMPLE • index16','mpi_simple')
             self.backend.addItem('Multicore CPU (MPI)','mpi')
@@ -71,8 +71,9 @@ class BenchmarkBase(UnifiedWorkspace):
             self._last_gpu_mode='resident_simple'
             self.physics_changed()
         form.labelForField(self.fields['vtu']).setText('VTU interval [iterations]')
-        self.fields['checkpoint_every']=self.line(form,'Benchmark checkpoint interval [iterations]',50)
-        self.note(page.layout(),'The live viewer follows completed checkpoints independently of VTU output. More frequent saves increase disk activity.')
+        self.fields['checkpoint_every']=self.line(form,'Checkpoint interval [iterations]',50)
+        if not getattr(self,'general_rans',False):
+            self.note(page.layout(),'The live viewer follows completed checkpoints independently of VTU output. More frequent saves increase disk activity.')
 
     def mpi_changed(self):
         if self.prepared_key:
@@ -169,8 +170,8 @@ class BenchmarkBase(UnifiedWorkspace):
             if not isinstance(c.get('pressure_relaxation'),(int,float)):
                 raise ValueError('Enter pressure_relaxation as a number in the editable case.')
             self._run_pressure_factor=pressure_factor(c['pressure_relaxation'])
-        for k in ('benchmark_spec','benchmark_continuity_scale'):
-            if c.get(k)!=self.prepared_cfg.get(k):raise ValueError('Benchmark metadata and reference scales are protected; prepare again')
+        for k in ('case_kind','benchmark_spec','benchmark_continuity_scale'):
+            if c.get(k)!=self.prepared_cfg.get(k):raise ValueError('Case type and reference scales are protected. Prepare again.')
         return super().save_edits()
     def launch(self,stage,cmd):
         if stage=='solve' and getattr(self,'bundled_rans',False):

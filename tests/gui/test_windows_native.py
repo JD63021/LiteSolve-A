@@ -15,6 +15,81 @@ from cpu_mpi import runner as cpu
 
 
 class WindowsContracts(unittest.TestCase):
+    def test_workflows(self):
+        os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+        from PySide6.QtWidgets import QApplication,QMessageBox,QTabWidget
+        from nodals_gui.windows_workspace import WindowsWorkspace
+        from nodals_gui.unified_bridge import prepare
+        from test_windows_general import example
+        app=QApplication.instance() or QApplication([])
+        with patch.object(QMessageBox,'critical',side_effect=AssertionError), \
+             patch.object(QMessageBox,'warning',side_effect=AssertionError), \
+             tempfile.TemporaryDirectory() as tmp:
+            window=WindowsWorkspace()
+            self.addCleanup(window.close)
+            window.open_mode('family/rans')
+            window.rans_solver.setCurrentIndex(window.rans_solver.findData('resident_coupled'))
+            window.home_btn.click()
+            for workflow in ('guided','expert'):
+                with self.subTest(workflow=workflow):
+                    self.assertEqual(window.stack.currentIndex(),0)
+                    window.open_mode(workflow)
+                    w=window.stack.currentWidget()
+                    self.assertEqual(isinstance(w.pages,QTabWidget),workflow=='expert')
+                    self.assertEqual(w.pages.count(),6)
+                    self.assertEqual(w.source_req()['source'],'cylinder')
+                    self.assertEqual(w.source.findData('benchmark'),-1)
+                    self.assertEqual(w.get_settings()['mode'],'mpi_simple')
+                    self.assertEqual(w.get_settings()['case_kind'],'general_rans')
+                    for mode in ('perf13_simple','resident_simple','resident_coupled','mpi_simple'):
+                        w.mode.setCurrentIndex(w.mode.findData(mode))
+                        settings=w.get_settings()
+                        self.assertEqual(settings['mode'],mode)
+                        self.assertEqual(settings['pressure_relaxation'],.7 if mode=='mpi_simple' else .3)
+                        self.assertEqual(settings['wall'],'bf3')
+                    # Use a small prepared import in place of a Gmsh process.
+                    folder=Path(tmp)/workflow
+                    folder.mkdir()
+                    req=example(folder)
+                    w.project=folder
+                    w.source.setCurrentIndex(w.source.findData('import'))
+                    w.geom_path.setText(str(folder/'mesh with spaces.npz'))
+                    w.scale.setText('0.001')
+                    w.scan_req=w.source_req()
+                    w.scan_complete()
+                    for row in range(w.bc_table.rowCount()):
+                        name=w.bc_table.item(row,0).text()
+                        kind=req['conditions'][req['assignments'][name]]['type']
+                        cb=w.bc_table.cellWidget(row,1)
+                        cb.setCurrentIndex(cb.findData(kind))
+                    def go(index):
+                        if w.expert:
+                            w.pages.setCurrentIndex(index)
+                        else:
+                            w.next.click()
+                        self.assertEqual(w.pages.currentIndex(),index)
+                    for index in range(1,5):
+                        go(index)
+                    with patch.object(w,'launch') as launch:
+                        w.prepare()
+                        prepare(folder,folder)
+                        w.prepare_complete()
+                        go(5)
+                        w.start_button.click()
+                        self.assertEqual(launch.call_args.args[0],'solve')
+                        self.assertIn('cpu_mpi.runner',launch.call_args.args[1])
+                    w.fields['pressure_relaxation'].setText('.42')
+                    with self.assertRaisesRegex(ValueError,'Prepare again'):
+                        w.require_prepared()
+                    window.home_btn.click()
+                    window.open_mode(workflow)
+                    self.assertIs(window.stack.currentWidget(),w)
+                    self.assertEqual(w.get_settings()['pressure_relaxation'],.42)
+                    window.home_btn.click()
+                    app.processEvents()
+            window.open_mode('family/rans')
+            self.assertEqual(window.rans_solver.currentData(),'resident_coupled')
+
     def test_compact_windows_layout(self):
         """Test in Qt logical pixels, including a very short desktop and large fonts."""
         os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
@@ -130,6 +205,8 @@ class WindowsContracts(unittest.TestCase):
         app=QApplication.instance() or QApplication([])
         with patch.object(QMessageBox,'critical',side_effect=AssertionError):
             window=WindowsWorkspace()
+            self.assertEqual(window.stack.currentIndex(),0)
+            window.open_mode('family/rans')
             self.assertEqual(window.rans_solver.currentData(),'mpi_simple')
             self.assertTrue(window.rans_cores.isEnabled())
             window.rans_numerics.set_options(dict(k_sweeps=4,amg_level_sweeps=[3,None,2],pressure_atol=1.e-9))

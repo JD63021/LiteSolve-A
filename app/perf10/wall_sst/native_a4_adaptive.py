@@ -32,7 +32,7 @@ def _perf5_residual_audit(reference, actual, inlet_load):
  ref=np.maximum(ref,1e-14)
  delta=np.abs(np.maximum(got,1e-14)-ref)
  limits=rtol*ref
- # Only the tagged pipe supplies this physical continuity scale. Never
+ # Use the physical inlet load for roundoff only. Never
  # normalize an audit by the full inlet flow at the FP64 relative tolerance.
  roundoff=4.0*float(np.finfo(np.float64).eps)*inlet_load
  limits[1]=max(limits[1],roundoff)
@@ -239,10 +239,10 @@ class Native:
   self.perf5_mode=int(cfg.get('perf5_mode',0));self.perf5_audits=[];self.perf5_wall_error=None;self.perf5_setup_seconds=0.;self.perf5_audit_seconds=0.;self.perf5_report_bytes=0;self.perf5_report_seconds=0.;self.perf5_desc=None;self.perf5_view=P5Flow()
   if not self.perf5_mode:return
   self.perf5_inlet_load=0.
-  if cfg.get('resident_unified') and (cfg.get('benchmark_spec') or {}).get('id')=='smooth_pipe_50D':
+  if cfg.get('resident_unified') and (cfg.get('case_kind')=='general_rans' or (cfg.get('benchmark_spec') or {}).get('id')=='smooth_pipe_50D'):
    self.perf5_inlet_load=float(cfg['benchmark_continuity_scale'])
    if not np.isfinite(self.perf5_inlet_load) or self.perf5_inlet_load<=0:
-    raise ValueError('Invalid pipe inlet load for PERF5 audit')
+    raise ValueError('Invalid inlet load for PERF5 audit')
   pp=ct.POINTER(P5Flow);ip=ct.POINTER(ct.c_int);dp=ct.POINTER(ct.c_double)
   self.lib.rans_perf5_view.argtypes=[pp,P,ct.c_int];self.lib.rans_perf5_view.restype=ct.c_int
   self.lib.rans_perf5_flow.argtypes=[P,P,P,ElementParams,P,P,pp,P,ct.c_int];self.lib.rans_perf5_flow.restype=ct.c_int

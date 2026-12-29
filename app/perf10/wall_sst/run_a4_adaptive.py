@@ -163,14 +163,14 @@ def run(cfg):
     if p6.enabled and body_forces is not None:
         raise ValueError("PERF6 fixed pipe test excludes body-force output")
     history=[];base=None;converged=False;loopstart=time.perf_counter();last_diag=None
-    # M5: inlet-flux reference only for explicitly tagged 50D benchmarks.
+    # Use the prepared inlet load for custom cases and the 50D pipe.
     # Preserve the original local residuals for all frozen operator audits.
     def benchmark_residual_base(local):
-        if not cfg.get('resident_unified') or cfg.get('benchmark_spec',{}).get('id')!='smooth_pipe_50D':
+        if not cfg.get('resident_unified') or (cfg.get('case_kind')!='general_rans' and cfg.get('benchmark_spec',{}).get('id')!='smooth_pipe_50D'):
             return local
         floor=float(cfg['benchmark_continuity_scale'])
         if not np.isfinite(floor) or floor<=0:
-            raise ValueError('Invalid benchmark continuity reference')
+            raise ValueError('Invalid continuity reference')
         scale=(local[0],max(local[1],floor))
         print('BENCHMARK_RESIDUAL_BASE',scale,'raw_initial',local,'inlet_load_l2',floor,flush=True)
         return scale

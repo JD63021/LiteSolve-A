@@ -1,4 +1,4 @@
-LiteSolve-A   |   Windows x64 beta   |   Six steady k-tau SST RANS benchmarks
+LiteSolve-A   |   Windows x64 beta   |   Steady k-tau SST RANS
 
 1. Extract the entire ZIP to a short writable local folder, for example
    C:\CFD\LiteSolve-A. Close any earlier LiteSolve-A windows before setup.
@@ -35,14 +35,22 @@ LiteSolve-A   |   Windows x64 beta   |   Six steady k-tau SST RANS benchmarks
    The CPU and GPU paths are independent. One working backend is enough.
    Installation does not start a CFD calculation.
 
-4. Open LiteSolve-A.exe or the optional desktop shortcut. Select a solver
-   in the benchmark menu. Use CPU MPI with a physical core count, or a
+4. Open LiteSolve-A.exe or the optional desktop shortcut. Choose Stepwise
+   for guided setup, Expert for editable tabs or RANS benchmarks for
+   the six reference cases. Choose the solver in Physics & solver.
+   Use CPU MPI with a physical core count, or a
    GPU engine with the nvidia-smi device index (0 for one card).
    GPU libraries build on first use. Build-GPU.cmd prebuilds PERF13.
    Build-PERF10.cmd prebuilds PERF10 and checks a small known matrix.
    Use Check-Windows.cmd for optional local checks without a flow solve.
 
-5. To start, choose the 50D pipe and the symmetric graded mesh. Enter 1M,
+5. For a custom case, scan a cylinder or STEP/BREP fluid volume, or load
+   a named MSH/NPZ mesh. Assign inlet, outlet and wall groups. Use the
+   same k and omega at all inlets and zero outlet traction. The inlet
+   table sets the speed of each group. Generate the mesh for CAD or a
+   cylinder. Prepare the case and check inlet flows before starting.
+
+6. For a benchmark, choose the 50D pipe and the symmetric mesh. Enter 1M,
    1e6 or 1000000 for Reynolds number one million. Check the inlet speed.
    Use Physics & solver to set steady outer and pressure relaxation.
    Prepare the editable case after a solver or inlet change. Remesh only

@@ -23,7 +23,7 @@ def integer(x,label,lo,hi):
     if v!=int(v) or not lo<=v<=hi:raise ValueError(f'{label}: integer {lo}–{hi} required')
     return int(v)
 
-def audit_mesh(X,E,faces):
+def audit_mesh(X,E,faces,*,outward_vectors=None):
     X=np.asarray(X,float);E=np.asarray(E)
     if X.ndim!=2 or X.shape[1]!=3 or not np.isfinite(X).all():raise ValueError('Invalid mesh coordinates')
     if E.ndim!=2 or E.shape[1]!=4 or E.dtype.kind not in 'iu' or not len(E) or E.min()<0 or E.max()>=len(X):raise ValueError('Only linear tetrahedra supported')
@@ -33,7 +33,7 @@ def audit_mesh(X,E,faces):
     if len(np.unique(np.sort(E,axis=1),axis=0))!=len(E):raise ValueError('Duplicate tetrahedra')
     keys=np.sort(E[:,LOCAL].reshape(-1,3),axis=1);order=np.lexsort(keys.T[::-1]);keys=keys[order];same=(keys[1:]==keys[:-1]).all(1)
     if (same[1:]&same[:-1]).any():raise ValueError('Nonmanifold mesh')
-    ext=~(np.r_[False,same]|np.r_[same,False]);F=keys[ext];owners=order[ext]//4
+    ext=~(np.r_[False,same]|np.r_[same,False]);F=keys[ext];owners,opposite=np.divmod(order[ext],4)
     i=order[:-1][same]//4;j=order[1:][same]//4
     if connected_components(coo_matrix((np.ones(len(i)),(i,j)),shape=(len(E),len(E))).tocsr(),directed=False,return_labels=False)!=1:raise ValueError('Fluid region must be connected')
     if not faces:raise ValueError('No named boundary faces')
@@ -47,6 +47,12 @@ def audit_mesh(X,E,faces):
         used[ids]=True;f=F[ids];normalized[str(name)]=f
         tri=X[f];cross=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]);mag=np.linalg.norm(cross,axis=1)
         if np.any(mag<=0):raise ValueError('Degenerate surface triangle')
+        if outward_vectors is not None:
+            # Raw triangle winding is arbitrary. Reuse the exterior owner map
+            # while it is available, avoiding a second sort of all tet faces.
+            into_cell=X[E[owners[ids],opposite[ids]]]-tri[:,0]
+            sense=np.sign(np.einsum('ij,ij->i',cross,into_cell))
+            outward_vectors[str(name)]=(-.5*sense[:,None])*cross
         d=abs(np.einsum('ij,ij->i',X[E[owners[ids]]].mean(1)-tri[:,0],cross/mag[:,None]));report[str(name)]=dict(triangles=len(f),area=float(mag.sum()/2),centroid_distance_m=[float(q) for q in np.quantile(d,[0,.5,1])])
     if not used.all():raise ValueError(f'{(~used).sum()} exterior triangles not assigned: crack or incomplete boundary')
     # Check orientation consistency on internal faces, not just face counts.
@@ -110,8 +116,8 @@ def configure(base,s,bcs,mesh,output):
         if int(s['outer'])<4 or int(s['restart'])>64:raise ValueError('Resident solver needs outer cap >=4 and restart <=64')
     if resident or mpi:
         ins=[v for v in bcs.values() if v['type']=='velocity_inlet']
-        if any(float(v.get('pressure_Pa',0.))!=0. for v in bcs.values() if v['type']=='pressure_outlet'):raise ValueError('Benchmark solver: only zero outlet traction; select assembled for independent pressures')
-        if ins and any(not math.isclose(float(v['k']),float(ins[0]['k']),rel_tol=1e-12) or not math.isclose(float(v['omega']),float(ins[0]['omega']),rel_tol=1e-12) for v in ins):raise ValueError('Benchmark solver requires common inlet k and omega')
+        if any(float(v.get('pressure_Pa',0.))!=0. for v in bcs.values() if v['type']=='pressure_outlet'):raise ValueError('Set outlet traction to zero on every outlet for this solver.')
+        if ins and any(not math.isclose(float(v['k']),float(ins[0]['k']),rel_tol=1e-12) or not math.isclose(float(v['omega']),float(ins[0]['omega']),rel_tol=1e-12) for v in ins):raise ValueError('Use the same k and omega on all inlets for this solver.')
     if physics=='rans' and (scheme!='steady' or mode in ('fast','pcd_lower','pcd_full')):raise ValueError('RANS supports steady SIMPLE or hybrid only in this GUI')
     if scheme!='steady' and mode=='segregated':raise ValueError('Transient requires coupled flow solver')
     if mode=='fast' and (scheme=='steady' or physics!='laminar'):raise ValueError('Fast monolithic is transient laminar only')

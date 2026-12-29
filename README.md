@@ -1,6 +1,6 @@
 # <img src="windows/LiteSolve-A.svg" width="48" alt=""> LiteSolve-A for Windows x64 · Beta
 
-This Windows branch packages the six steady tetrahedral k–τ SST RANS benchmarks from LiteSolve-A commit 79492af6aae64a45cb7e186e5627090bb37b6946. It uses the Windows desktop directly. Start with [START-HERE.txt](START-HERE.txt) for prerequisites and setup.
+LiteSolve-A runs steady k–τ SST RANS on native Windows x64. **Stepwise** and **Expert** set up custom problems. **RANS benchmarks** contains the six reference cases from LiteSolve-A commit 79492af6aae64a45cb7e186e5627090bb37b6946. Start with [START-HERE.txt](START-HERE.txt) for prerequisites and setup.
 
 [Download the Windows branch ZIP](https://github.com/JD63021/LiteSolve-A/archive/refs/heads/windows.zip) · [Linux and other workflows](https://github.com/JD63021/LiteSolve-A/tree/main)
 
@@ -8,9 +8,20 @@ This Windows branch packages the six steady tetrahedral k–τ SST RANS benchmar
 
 1. Extract the **entire ZIP** into a short writable folder. Close LiteSolve-A. Double-click **Setup-Windows.cmd** and choose **Check and install**. Follow the console prompts. The installer checks Python 3.11–3.13 x64, isolated Python wheels, MSVC 2022, the Windows SDK, Microsoft MPI runtime and SDK, NVIDIA driver and CUDA compiler, and ParaView. You can use CPU MPI or an NVIDIA GPU independently. A functioning driver with a missing compiler triggers a separate toolkit offer. Setup offers an optional desktop shortcut.
 2. **Check-Windows.cmd** checks installed components and exercises menu, preparation and synthetic checkpoint paths without running a flow solve. The large Ahmed mesh can take time to validate.
-3. Open **LiteSolve-A.exe**. Select **CPU MPI SIMPLE** and a core count, or choose **GPU PERF13 SIMPLE**, **GPU PERF10 SIMPLE** or **GPU PERF10 FGMRES + SIMPLE** and a device index. The first GPU launch builds the selected engine. Use **Build-GPU.cmd** for PERF13 or **Build-PERF10.cmd** for PERF10 to prebuild for GPU 0.
-4. Choose the 50D pipe, Sudo 90° elbow, Choi 180° bend, Ahmed body, wide Vogel–Eaton step or 3H step with slip sides. Scan the geometry, review boundary groups, create or load the mesh, then choose **Prepare editable case**. Select **Start solve** when ready.
+3. Open **LiteSolve-A.exe** and choose a workflow. In **Physics & solver**, select **CPU MPI SIMPLE** and a core count, or choose **GPU PERF13 SIMPLE**, **GPU PERF10 SIMPLE** or **GPU PERF10 FGMRES + SIMPLE** and a device index. The first GPU launch builds the selected engine. Use **Build-GPU.cmd** for PERF13 or **Build-PERF10.cmd** for PERF10 to prebuild for GPU 0.
+4. For a reference case, open **RANS benchmarks** and choose the 50D pipe, Sudo 90° elbow, Choi 180° bend, Ahmed body, wide Vogel–Eaton step or 3H step with slip sides. Scan the geometry, review boundary groups, create or load the mesh, then choose **Prepare editable case**. Select **Start solve** when ready.
 5. Use the live benchmark viewer to follow completed checkpoints. **Stop solve** targets the current launch. Completed snapshots remain available. In **Solve & results**, open the result directory or select the solution in ParaView. If needed, the app offers to install ParaView or locate paraview.exe. Use **Install-ParaView.cmd** to install just the viewer.
+
+## Custom geometry and mesh workflows
+
+**Stepwise** checks each page before advancing. **Expert** exposes the same six pages as tabs. Each workflow remembers its own settings while the window stays open. Finish or stop the active job before switching workflows.
+
+1. In **Geometry**, scan a cylinder or one closed STEP/BREP fluid solid. Alternatively, load a named MSH or NPZ mesh with one connected fluid region and complete boundary coverage. MSH files need named physical surfaces. NPZ files need X, E and one face_ array per boundary, with zero-based indices. Use scale 0.001 for mesh coordinates in millimetres.
+2. Choose the native solver, fluid properties and numerical settings. The benchmark menu presets apply only to benchmarks.
+3. Select faces in the 3D view or table, assign a group name and set each group's type. Give each inlet an inward bulk speed in m/s. The solver uses area-weighted nodal normals and normalizes the integrated flux over each named inlet. All inlets share k and ω. All outlets have zero traction. Include a physical wall with the BF3 centroid wall treatment. Check the default values before preparing.
+4. For CAD and cylinders, choose bulk and local sizes, optional wall layers and box refinement. Generate the mesh. An imported mesh is already fixed.
+5. Choose **Prepare editable case** and check the reported area and inward flow for each inlet. The project contains model.case, boundary_report.json and a numbered mesh snapshot. Prepare again after changing solver or boundary settings.
+6. In **Solve & results**, start or stop the run, follow residuals, open ParaView or integrate saved results by original face or assigned group.
 
 ## Installing or repairing individual components
 
@@ -26,6 +37,8 @@ A working CUDA Toolkit is reused. If the CUDA check fails, the installer offers 
 The first entry point is a Windows command file. The setup window, repair shortcut and application use the tetrahedron icons in [windows](windows). Windows builds the launcher locally. Rerun setup after moving the folder or updating the source.
 
 ## Changing pipe Reynolds number
+
+The target control belongs to **RANS benchmarks → Turbulent smooth circular pipe**. In a custom cylinder, set the speed directly in **Boundary patches**. Its initial speed assumes Re 100,000 at the default viscosity. Changing viscosity leaves the specified speed unchanged.
 
 Use **Target Reynolds number** before or after scanning. Entering 1M, 1000000 or 1e6 selects the same target. Re or viscosity changes reset the speed, k and ω from the inlet model. For custom turbulence, edit the boundary table afterwards. Editing bulk speed also updates the displayed Re.
 
@@ -43,7 +56,7 @@ PERF13 uses the existing FP32 resident GPU solver and its own validated 2/2/2 sw
 
 PERF10 uses FP64 global fields and matrices, mixed precision assembly, invariant Bazilevs stabilization and symmetric degree-6 wall quadrature. Its coupled option starts with two SIMPLE iterations, then uses FGMRES with SIMPLE preconditioning. See [PERF10-WINDOWS.txt](PERF10-WINDOWS.txt) for build and run instructions.
 
-The Linux assembled solvers, laminar runs, general CAD and adaptive workflows are outside this Windows preview. Structured mesh options and the included Ahmed A8 volume can be used without the optional layer plugin. For Gmsh layer insertion select a Gmsh 5 interpreter supporting the BoundaryLayer plugin and its setNumbers API. Ordinary Gmsh tetrahedra do not require that feature.
+The Linux assembled solvers, laminar and transient runs, and adaptive workflow remain outside this Windows preview. Structured mesh options and the included Ahmed A8 volume can be used without the optional layer plugin. For Gmsh layer insertion select a Gmsh 5 interpreter supporting the BoundaryLayer plugin and its setNumbers API. Ordinary Gmsh tetrahedra do not require that feature.
 
 ## Troubleshooting
 

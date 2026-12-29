@@ -36,7 +36,15 @@ class ModeWorkspace(QWidget):
         self.stack=QStackedWidget()
         v.addWidget(self.stack,1)
         panel=QWidget();scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(panel);l=QVBoxLayout(panel);l.setContentsMargins(35,35,35,35);l.addStretch(1);title=QLabel('LiteSolve-A');title.setAlignment(Qt.AlignmentFlag.AlignCenter);title.setProperty('font_scale',2.);l.addWidget(title);sub=QLabel('NodalS-lite  •  Generalized CFD');sub.setAlignment(Qt.AlignmentFlag.AlignCenter);l.addWidget(sub)
-        for mode,title,desc in [('guided','Stepwise / Guided','Geometry → physics → boundary groups → mesh → review → solve.'),('expert','Expert','All validated steady and transient solver options in editable tabs.'),('benchmarking','Benchmarking','Choose RANS or laminar flow, generate a mesh and compare the solution with reference data.'),('adaptive','Adaptive','Retained original wall-layer and bulk-refinement workspace. Unified adaptation comes later.')]:
+        if self.windows_native:
+            sub.setText('Steady k–τ SST RANS   •   CPU MPI and NVIDIA GPU')
+            workflows=[
+                ('guided','Stepwise','Start with a cylinder, a CAD solid or a named mesh. Follow six steps to solve your case.'),
+                ('expert','Expert','Set up your own case in six tabs. Review the solver settings and edit the case file.'),
+                ('family/rans','RANS benchmarks','Compare the pipe, bends, Ahmed body and backward-facing steps with reference data.')]
+        else:
+            workflows=[('guided','Stepwise / Guided','Geometry → physics → boundary groups → mesh → review → solve.'),('expert','Expert','All validated steady and transient solver options in editable tabs.'),('benchmarking','Benchmarking','Choose RANS or laminar flow, generate a mesh and compare the solution with reference data.'),('adaptive','Adaptive','Retained original wall-layer and bulk-refinement workspace. Unified adaptation comes later.')]
+        for mode,title,desc in workflows:
             b=QPushButton(title);b.setMinimumHeight(65);b.setProperty('font_scale',1.15);b.clicked.connect(lambda _,m=mode:self.open_mode(m));l.addWidget(b);w=QLabel(desc);w.setWordWrap(True);w.setAlignment(Qt.AlignmentFlag.AlignCenter);l.addWidget(w);l.addSpacing(12)
         l.addStretch(2);self.stack.addWidget(scroll);self.size.currentTextChanged.connect(self.change_size);self.change_size(self.size.currentText());self.home()
     def benchmark_menu(self,family=None):
@@ -149,6 +157,9 @@ class ModeWorkspace(QWidget):
                         from .ahmed_gui import AhmedWorkspace
                         w=AhmedWorkspace(self)
                     else:w=BenchmarkWorkspace(self,key)
+                elif self.windows_native:
+                    from .windows_general import GeneralWorkspace
+                    w=GeneralWorkspace(self,expert=mode=='expert')
                 else:
                     from .unified_gui import UnifiedWorkspace
                     w=UnifiedWorkspace(self,expert=mode=='expert')
@@ -157,7 +168,7 @@ class ModeWorkspace(QWidget):
                     configure_window(w)
                 self.workspaces[mode]=w;self.stack.addWidget(w)
             w=self.workspaces[mode]
-            if hasattr(w,'mpi_cores') and hasattr(self,'rans_solver'):
+            if mode.startswith('benchmark/') and hasattr(w,'mpi_cores') and hasattr(self,'rans_solver'):
                 choice=self.rans_solver.currentData()
                 if choice!='case':
                     old=(w.mode.currentData(),w.mpi_cores.value(),w.backend.currentData())

@@ -35,14 +35,11 @@ class WindowsWorkspace(ModeWorkspace):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('LiteSolve-A  •  Windows x64  •  RANS benchmarks')
-        self.home_btn.setText('← Benchmarks')
+        self.setWindowTitle('LiteSolve-A  •  Windows x64  •  Steady RANS')
         self.size.setToolTip('Ctrl + / − adjusts text size. Ctrl 0 resets to 10 pt.')
         for key,delta in [('Ctrl+-',-1),('Ctrl++',1),('Ctrl+=',1),('Ctrl+0',0)]:
             shortcut=QShortcut(QKeySequence(key),self)
             shortcut.activated.connect(lambda d=delta:self.adjust_text(d))
-        self.open_mode('family/rans')
-        self.home_btn.hide()
 
     def adjust_text(self,delta):
         pt=int(self.size.currentText())+delta if delta else self.default_pt
@@ -65,27 +62,29 @@ class WindowsWorkspace(ModeWorkspace):
             case.canvas.draw_idle()
 
     def home(self):
-        if 'family/rans' in self.workspaces:
-            if self.busy():
-                return super().home()
-            self.stack.setCurrentWidget(self.workspaces['family/rans'])
-            self.benchmark_title.setText('')
-            self.home_btn.hide()
+        if not self.busy() and any(k.startswith('benchmark/') and w is self.stack.currentWidget()
+                                   for k,w in self.workspaces.items()):
+            self.open_mode('family/rans')
         else:
             super().home()
+            if not self.busy():
+                self.benchmark_title.clear()
 
     def open_mode(self,mode):
-        if mode=='benchmarking':
-            self.home()
+        from .unified_benchmark import RANS_BENCHMARKS
+        titles={'guided':'Stepwise','expert':'Expert','family/rans':'RANS benchmarks'}
+        if self.busy():
             return
-        if mode!='family/rans' and not mode.startswith('benchmark/'):
+        benchmark=mode.startswith('benchmark/') and mode.split('/',1)[1] in RANS_BENCHMARKS
+        if mode not in titles and not benchmark:
             return
+        if benchmark and 'family/rans' not in self.workspaces:
+            self.open_mode('family/rans')
         super().open_mode(mode)
-        if mode=='family/rans':
-            self.home_btn.hide()
-        elif self.stack.currentWidget() is self.workspaces.get(mode):
-            from .unified_benchmark import BENCHMARKS
-            self.benchmark_title.setText(BENCHMARKS[mode.split('/',1)[1]]['title'])
+        if self.stack.currentWidget() is self.workspaces.get(mode):
+            self.home_btn.setText('← Benchmarks' if benchmark else '← Workflows')
+            self.benchmark_title.setText(RANS_BENCHMARKS[mode.split('/',1)[1]]['title']
+                                         if benchmark else titles[mode])
 
 
 def build_solve_page(w):
@@ -95,7 +94,10 @@ def build_solve_page(w):
     from .unified_gui import NAMES
 
     page=QWidget()
-    w.pages.addWidget(page)
+    if w.expert:
+        w.pages.addTab(page,NAMES[5])
+    else:
+        w.pages.addWidget(page)
     outer=QVBoxLayout(page)
     outer.setContentsMargins(0,0,0,0)
     bar=QHBoxLayout()

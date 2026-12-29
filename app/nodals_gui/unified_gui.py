@@ -165,7 +165,10 @@ class UnifiedWorkspace(QWidget):
             preset=self.pipe_preset or {};typkey={'inlet':'velocity_inlet','outlet':'pressure_outlet','wall':'wall_function','slip':'slip'}[typ];self.bc_cache[group]=self.default_bc(typ,f.get('bc',preset.get(typkey,{})))
         remesh=self.pipe_preset is not None;self.pipe_preset=None
         self._syncing=False;self.sync_groups();self.sync_layers();self.update_mesh_controls();self.mesh_info.setText('Fixed mesh ready. To change it, use Remesh verified pipe with Gmsh or import a different mesh.' if 'audit' in m else 'CAD scanned. Select wall faces and edit local h / layers, then generate the mesh.')
-        if 'audit' in m:self.mesh_key='imported'
+        if 'audit' in m:
+            self.mesh_key='imported'
+            if m['source']=='import':
+                self.mesh_info.setText('Imported mesh ready. To change sizing, remesh externally and import the new file.')
         try:self.preview.load(self.project/'preview.npz')
         except Exception as e:self.preview_note.setText('3D preview unavailable: '+str(e)+'. Face table remains usable.')
         self.status.setText('Geometry ready. Continue to physics and patch assignment.')
@@ -174,7 +177,11 @@ class UnifiedWorkspace(QWidget):
             else:self.show_step(2)
 
     def build_physics(self):
-        l=self.page(NAMES[1],True);self.note(l,'Select a solver family. PERF13 SIMPLE uses FP32. PERF10 has FP64 global matrices and optional FGMRES. Both require steady GPU BF3 RANS, zero outlet traction and common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
+        l=self.page(NAMES[1],True)
+        if self.native_ui:
+            self.note(l,'Choose CPU MPI and a physical core count or an NVIDIA GPU and its device index. PERF13 uses FP32. PERF10 uses FP64 global matrices and offers FGMRES with SIMPLE.')
+        else:
+            self.note(l,'Select a solver family. PERF13 SIMPLE uses FP32. PERF10 has FP64 global matrices and optional FGMRES. Both require steady GPU BF3 RANS, zero outlet traction and common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
         f=self.form(l);self.physics=combo([('Laminar','laminar'),('RANS k–τ SST','rans')]);f.addRow('Physics',self.physics);self.scheme=combo([('Steady','steady'),('Transient BDF1','bdf1'),('Transient BDF2 (BDF1 startup)','bdf2')]);f.addRow('Time scheme',self.scheme);self.mode=combo(SOLVERS,'simple_full');f.addRow('NSE solver',self.mode);self.wall=combo([('DCC','dcc'),('BF3','bf3')]);f.addRow('RANS wall correction',self.wall);self.backend=combo([('NVIDIA GPU','gpu'),('OpenMP CPU','cpu')]);f.addRow('Backend',self.backend)
         for k,label in [('gpu','GPU index'),('threads','OpenMP threads'),('density','Density [kg/m³]'),('nu','Kinematic viscosity [m²/s]')]:self.fields[k]=self.line(f,label,DEFAULT[k])
         self.smoother=combo([('L1 Jacobi','l1jacobi'),('Symmetric MCGS','mcgs')]);f.addRow('Scalar / Schur AMG smoother',self.smoother);self.fast_smoother=combo([('Point Jacobi','point'),('4×4 nodal block Jacobi','block'),('Cell additive Schwarz','asm')]);f.addRow('Monolithic AMG smoother',self.fast_smoother)
@@ -254,7 +261,13 @@ class UnifiedWorkspace(QWidget):
     def get_boundaries(self):
         self.require_geometry();assign=self.assignments();cond=self.current_conditions()
         # Dry validation without loading the full raw mesh on the UI thread.
-        dummy={k:np.zeros((1,3),np.int32) for k in assign};group_faces(dummy,assign,cond,self.physics.currentData());return assign,cond
+        dummy={k:np.zeros((1,3),np.int32) for k in assign}
+        _,bcs=group_faces(dummy,assign,cond,self.physics.currentData())
+        if getattr(self,'general_rans',False):
+            # Catch unsupported outlet pressures or differing inlet turbulence
+            # before the user starts a potentially expensive Gmsh job.
+            configure({},self.get_settings(),bcs,'mesh.npz','run')
+        return assign,cond
 
     def build_mesh(self):
         l=self.page(NAMES[3],True);self.mesh_mode_note=self.note(l,'Scan a Gmsh geometry to enable mesh controls.');self.remesh_button=self.button(l,'Remesh verified pipe with Gmsh (new project)',lambda:self.guard(self.remesh_pipe));self.cad_options=QWidget();l.addWidget(self.cad_options)
@@ -437,6 +450,11 @@ class UnifiedWorkspace(QWidget):
                     tail='\n'.join(path.read_text(errors='replace').splitlines()[-16:]) if path.is_file() else '(No worker output)'
                     self.mesh_info.setText('Mesh failed (exit '+str(code)+'). No mesh accepted.\n'+tail+'\nFull log: '+str(path))
                     self.alert('Mesh failed (exit '+str(code)+').\n'+tail[-1600:]+'\nFull log: '+str(path))
+                elif stage=='prepare':
+                    reason=next((s.strip() for s in reversed(self.log.toPlainText().splitlines()) if s.strip()),'No worker output')
+                    msg=f'Case preparation failed.\n{reason[-500:]}\n\nFull log in {self.job_dir/"prepare.log"}'
+                    self.review_info.setText(msg)
+                    self.alert(msg)
                 else:self.alert(f'{stage} failed. See {self.job_dir}/{stage}.log and Solve & results.')
             return
         try:
