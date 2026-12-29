@@ -3,6 +3,7 @@
 #include <vector>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <cstring>
 #include <algorithm>
 #include <cstdio>

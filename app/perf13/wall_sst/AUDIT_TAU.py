@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Internal pre-run native assembly audit: actual CPU and GPU kernels on a tiny tet."""
+import os as _os
+_windows = _os.name == "nt"
 import ctypes as ct,json,sys,os
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -9,7 +11,7 @@ cfg=json.loads(Path(sys.argv[1]).read_text())
 if cfg.get("turbulence_model")!="ktau_sst":raise ValueError("Expected k-tau SST")
 backends=('cpu',) if '--cpu-only' in sys.argv else ('cpu','gpu')
 root=Path(__file__).resolve().parent/'build'
-libs={b:ct.CDLL(str(root/('libtau11_audit.so' if b=='cpu' else 'librans_a4_adaptive_full32_wall_split.so'))) for b in backends}
+libs={b:ct.CDLL(str(root/(('libtau11_audit.dll' if _windows else 'libtau11_audit.so') if b=='cpu' else ('librans_a4_adaptive_full32_wall_split.dll' if _windows else 'librans_a4_adaptive_full32_wall_split.so')))) for b in backends}
 for b,lib in libs.items():
     assert lib.ahmed11_reciprocal_tau()==1 and lib.rans_is_cuda()==int(b=='gpu')
 P=ct.c_void_p;I=ct.c_int

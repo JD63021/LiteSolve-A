@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 // Standalone CPU geometry/ray sampler for NodalS-lite. No changes to volume FEM.
 #include <algorithm>
 #include <cmath>
@@ -21,7 +28,7 @@ static bool sample(const Mesh&m,int owner,V o,V n,double y,int& e,double*b){e=ow
 // Absolute-y+ least squares (older ray-integral B objective). Bracket by point roots.
 static double fit(const double*speed,const double*y,const double*w,int n,double nu){double lo=1e300,hi=0;for(int j=0;j<n;++j){double r=root(speed[j],y[j],nu);lo=std::min(lo,r);hi=std::max(hi,r);}if(hi<=1e-14)return 0;if(hi-lo<=1e-12*hi)return hi;lo=std::max(lo,hi*1e-8);auto J=[&](double u){double s=0;for(int j=0;j<n;++j){double r=spy(speed[j]/u)-y[j]*u/nu;s+=w[j]*r*r;}return s;};double a=std::log(lo),b=std::log(hi),p=.6180339887498948482,x=b-p*(b-a),z=a+p*(b-a),f=J(std::exp(x)),g=J(std::exp(z));for(int i=0;i<48;++i){if(f<=g){b=z;z=x;g=f;x=b-p*(b-a);f=J(std::exp(x));}else{a=x;x=z;f=g;z=a+p*(b-a);g=J(std::exp(z));}}return std::exp(f<=g?x:z);}
 static double omega(double y,double fr,double k,double nu){double lam=std::exp(-y*std::sqrt(std::max(k,1e-12))/nu/10);return lam*6*nu/(.075*y*y)+(1-lam)*fr/(.3*.4*y);}
-extern "C" int a4_adaptive_sample(int nf,const V*X,const int*E,const V*g,const V*normals,const int*adj,const int*mask,const int*owner,const int*opp,const int*physical,const V*U,const double*k,double nu,const double*lag,double low,double high,double tau_target,double maxdist,int threads,double*out,double*diag){
+extern "C" LITE_EXPORT int a4_adaptive_sample(int nf,const V*X,const int*E,const V*g,const V*normals,const int*adj,const int*mask,const int*owner,const int*opp,const int*physical,const V*U,const double*k,double nu,const double*lag,double low,double high,double tau_target,double maxdist,int threads,double*out,double*diag){
  Mesh m{X,E,g,normals,adj,mask,U,k,nu};int bad=0;
  #pragma omp parallel for num_threads(threads) schedule(dynamic,64) reduction(+:bad)
  for(int f=0;f<nf;++f){double*s=out+8*f,*d=diag+9*f;std::fill(s,s+8,0.);std::fill(d,d+9,0.);if(!physical[f])continue;int e=owner[f],op=opp[f];V n=normals[4*e+op],o{};for(int j=0;j<4;++j)if(j!=op)o=add(o,mul(X[E[4*e+j]],1./3));double h=-dot(n,add(X[E[4*e+op]],mul(o,-1)))/4;double cb[4]={.25,.25,.25,.25};V cu=tangent(velocity(m,e,cb,true),n);double cs=norm(cu),cf=root(cs,h,nu),ck=kval(m,e,cb);double uref=lag[f]>1e-8?lag[f]:cf;

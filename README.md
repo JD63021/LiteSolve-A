@@ -1,81 +1,60 @@
-# LiteSolve-A | RANS and laminar benchmarks
+# <img src="windows/LiteSolve-A.svg" width="48" alt=""> LiteSolve-A for Windows x64 · Beta
 
-An open-source CFD workbench built around NodalS-lite. LiteSolve-A provides an editable stepwise workflow, an expert interface, a benchmarking workspace and a separate adaptive mesh-study workspace.
+This Windows branch packages the six steady tetrahedral k–τ SST RANS benchmarks from LiteSolve-A commit 79492af6aae64a45cb7e186e5627090bb37b6946. It uses the Windows desktop directly. Start with [START-HERE.txt](START-HERE.txt) for prerequisites and setup.
 
-## CPU MPI quick start
+[Download the Windows branch ZIP](https://github.com/JD63021/LiteSolve-A/archive/refs/heads/windows.zip) · [Linux and other workflows](https://github.com/JD63021/LiteSolve-A/tree/main)
 
-Run **bash launch.sh** from this folder. In **Benchmarking → RANS benchmarks**, choose **CPU MPI SIMPLE** and set **CPU cores (MPI)** before opening a case. **Edit sweeps, PCG and AMG…** changes the defaults for the six RANS cases. To adjust one case, use the same button under **Physics & solver** and prepare the case again. The first solve automatically builds the bundled C++ worker. See the [CPU MPI guide](docs/cpu_mpi.md) for setup, mesh reuse and results. The existing GPU and laminar workflows are unchanged.
+## <img src="windows/Install-LiteSolve-A.svg" width="34" alt=""> First run
 
-## Features
+1. Extract the **entire ZIP** into a short writable folder. Close LiteSolve-A. Double-click **Setup-Windows.cmd** and choose **Check and install**. Follow the console prompts. The installer checks Python 3.11–3.13 x64, isolated Python wheels, MSVC 2022, the Windows SDK, Microsoft MPI runtime and SDK, NVIDIA driver and CUDA compiler, and ParaView. You can use CPU MPI or an NVIDIA GPU independently. A functioning driver with a missing compiler triggers a separate toolkit offer. Setup offers an optional desktop shortcut.
+2. **Check-Windows.cmd** checks installed components and exercises menu, preparation and synthetic checkpoint paths without running a flow solve. The large Ahmed mesh can take time to validate.
+3. Open **LiteSolve-A.exe**. Select **CPU MPI SIMPLE** and a core count, or choose **GPU PERF13 SIMPLE**, **GPU PERF10 SIMPLE** or **GPU PERF10 FGMRES + SIMPLE** and a device index. The first GPU launch builds the selected engine. Use **Build-GPU.cmd** for PERF13 or **Build-PERF10.cmd** for PERF10 to prebuild for GPU 0.
+4. Choose the 50D pipe, Sudo 90° elbow, Choi 180° bend, Ahmed body, wide Vogel–Eaton step or 3H step with slip sides. Scan the geometry, review boundary groups, create or load the mesh, then choose **Prepare editable case**. Select **Start solve** when ready.
+5. Use the live benchmark viewer to follow completed checkpoints. **Stop solve** targets the current launch. Completed snapshots remain available. In **Solve & results**, open the result directory or select the solution in ParaView. If needed, the app offers to install ParaView or locate paraview.exe. Use **Install-ParaView.cmd** to install just the viewer.
 
-- Stabilized P1/P1 tetrahedral finite elements for incompressible laminar and k–tau SST RANS flow.
-- OpenMP CPU and NVIDIA CUDA GPU solvers: SIMPLE, coupled FGMRES with SIMPLE or PCD-based preconditioning, and fast BDF1/BDF2 laminar flow with monolithic AMG.
-- GPU-resident PERF13 FP32 SIMPLE and PERF10 SIMPLE or FGMRES with SIMPLE for centroid BF3 RANS. Assembled RANS also supports pointwise-impermeable DCC.
-- Gmsh CAD meshing (including Gmsh 5 boundary layers), custom tetrahedral meshes, independent named boundary groups, pressure/traction integration, residual monitoring and ParaView export.
+## Installing or repairing individual components
 
-## Benchmarking
+| Command | What it checks |
+| --- | --- |
+| Setup-Windows.cmd | Python, GUI, compiler, SDKs, solvers, optional viewer and shortcuts |
+| Repair-CPU.cmd | MSVC, Microsoft MPI runtime, SDK, CPU worker |
+| Repair-GPU.cmd | NVIDIA display driver, GPU 0, nvcc, CUDA headers and a compile/link check |
+| Install-ParaView.cmd | ParaView desktop viewer |
 
-Run `bash launch.sh` from this folder and open **Benchmarking**. Choose **RANS benchmarks** or **Laminar benchmarks**. Each case has its own workspace.
+A working CUDA Toolkit is reused. If the CUDA check fails, the installer offers [CUDA Toolkit 12.9.1](https://developer.nvidia.com/cuda-12-9-1-download-archive). Choose **Custom** to keep a newer display driver. When the driver is missing, install it from [NVIDIA](https://www.nvidia.com/en-us/drivers/) and rerun setup. Microsoft MPI, CUDA Toolkit and ParaView downloads are checked against pinned hashes before their installers open. Setup can reuse a matching installer in Downloads. For a custom toolkit, set **NVCC** to its full compiler path. LiteSolve-A changes the compiler search path only for the build process.
 
-### Reuse benchmark meshes
+The first entry point is a Windows command file. The setup window, repair shortcut and application use the tetrahedron icons in [windows](windows). Windows builds the launcher locally. Rerun setup after moving the folder or updating the source.
 
-Open **Schäfer–Turek 3D** to load the saved Gmsh mesh from the converged 224-iteration run. If the GUI cannot find that run, choose the results parent and click **Find refined mesh**. The earlier Gmsh settings are clearly marked when used as a fallback.
+## Changing pipe Reynolds number
 
-Each RANS benchmark offers **Saved mesh → Last run → Load mesh**. This opens a new project with the latest available mesh for that benchmark. The two step widths have independent histories. Review the physics and boundary conditions separately. When only settings are available, generate the mesh in **Mesh controls**. The archived Ahmed option uses the included A8 mesh.
+Use **Target Reynolds number** before or after scanning. Entering 1M, 1000000 or 1e6 selects the same target. Re or viscosity changes reset the speed, k and ω from the inlet model. For custom turbulence, edit the boundary table afterwards. Editing bulk speed also updates the displayed Re.
 
-Run `bash mesh_presets.sh` to list the chosen runs and write a small settings file in Downloads. Add `--root "/path/to/results"` for a custom search location. To package the application with the selected presets for another workstation, run `bash mesh_presets.sh --share`. The resulting `LiteSolve-A_Benchmarks_*.zip` includes available mesh volumes and settings. Add `--light` to keep only the cylinder volume and the RANS settings. This local export leaves the original runs in place and excludes their flow fields and logs. Check the printed list for missing cases before sharing.
+At 0.0889 m diameter and 1.460735e-5 m²/s kinematic viscosity, Re 1,000,000 requires about 164.312 m/s. For target centroid y⁺ 100, the recommended first wall height is about 0.000932 m. Gmsh layers are optional. Enable **Layer on** for the wall if using the height. The estimate does not change the mesh. Regenerate if you change the mesh settings, then prepare again. The review page and solve log show the prepared Re. The Moody viewer measures Re from the saved flow.
 
-### Laminar benchmarks
+## Solver details
 
-- **Hagen–Poiseuille pipe.** Choose a 50D mirrored O-grid or Gmsh tetrahedra. Compare five pressure losses and the axial velocity profile at 25D with the fully developed solution. Uses the existing assembled NodalS CPU or GPU solver.
-- **[Hagen–Poiseuille MMS convergence](docs/pipe_mms.md).** Run a short pipe on successively finer P1/P1 meshes. Review full-volume velocity and shifted pressure L² errors, measured orders and residuals. Use **View CPU example** to inspect the supplied four-level run.
-- **Schäfer–Turek 3D cylinder at Re 20.** Use the original NodalS P1/P1 laminar GPU solver with segregated SIMPLE. Use a mirrored O-grid, Gmsh 3D Delaunay or a saved mesh. Follow pressure and skin-friction forces, drag, lift and midspan pressure difference. The [3D-1Z guide](docs/laminar.md#schäfer-turek-3d-cylinder) explains how to repeat a run.
+**Physics & solver** has separate controls for steady outer relaxation and SIMPLE pressure relaxation. Pressure relaxation scales both the pressure correction and its associated velocity correction. In coupled PERF10 it applies to the two startup iterations. The default is 0.3 on PERF10. After a change, prepare the editable case again.
 
-The [laminar guide](docs/laminar.md) covers mesh controls, equations, outputs and reference values.
+The CPU route uses one Microsoft MPI rank per requested core. It retains local forward Gauss–Seidel updates, compact Schur multiplication, automatic narrow indices, mixed or double precision AMG and double precision PCG. Measured Windows RAM is the sum of process working sets. Shared pages can be counted more than once. Compare with summed resident sizes on Linux, where PSS has different accounting.
 
-### RANS benchmarks
+Under **Edit sweeps, PCG and AMG…**, change momentum, k and τ independently. Default counts are 2/2/2. Pressure PCG uses one V-cycle per iteration and stops at the larger of the absolute tolerance and the relative tolerance times the initial residual norm. Defaults are RTOL 0.1, ATOL 0 and a 60-iteration cap. Each level uses matching pre- and post-sweeps, starting at 1/1. L0 is the finest. The coarsest solve is direct. Prepare again after editing the controls. Existing meshes can be reused.
 
-All six RANS cases offer CPU MPI SIMPLE and GPU-resident SIMPLE with BF3 and centroid k–τ SST. The original GPU defaults remain in place until you choose the CPU option.
+PERF13 uses the existing FP32 resident GPU solver and its own validated 2/2/2 sweeps and pressure RTOL 0.1. Its algorithm settings are separate from the MPI controls. GPU memory sampling may be unavailable under Windows display drivers. Native startup checks include the wall-state test and a small CPU/GPU assembly comparison before solving. Select the device by its nvidia-smi index. Switch devices between runs if the GPUs require different CUDA architectures.
 
-- **Turbulent pipe, 50D.** Choose the diameter and Reynolds number and compare five pressure-drop windows with smooth-pipe Colebrook predictions.
-- **Sudo 90° circular bend.** Reproduce the earlier 104 mm, Re 60,000 setup with a normalized one-seventh inlet. Compare secondary-flow decay and axial velocity profiles against approximate Sudo and Kim et al. reference data.
-- **Choi 180° square U-bend.** Map the developed square-duct inlet to the new grid. Compare five velocity profiles with Choi measurements and Azore CFD.
-- **[Ahmed body at 25°](docs/ahmed.md).** Use the editable full-width Gmsh Delaunay mesh without layers by default or load the original 613,056-tet volume. Compare drag and lift against Meile et al. while solving.
-- **[Vogel–Eaton backward-facing step](docs/step.md).** Choose adjustable mirrored tetrahedra or Gmsh Delaunay with wall layers. Estimate first heights and compare midspan and span-averaged reattachment with 6⅔ step heights.
-- **[Backward-facing step • 3H slip sides](docs/step.md#3h-slip-benchmark).** Run the quasi-2D step on the earlier 1,183,104-tet mirrored grid or use Gmsh with optional wall layers. Track reattachment errors against the Vogel–Eaton reference.
+PERF10 uses FP64 global fields and matrices, mixed precision assembly, invariant Bazilevs stabilization and symmetric degree-6 wall quadrature. Its coupled option starts with two SIMPLE iterations, then uses FGMRES with SIMPLE preconditioning. See [PERF10-WINDOWS.txt](PERF10-WINDOWS.txt) for build and run instructions.
 
-Use **Live Moody**, **Live Sudo / Kim**, **Live Choi / Azore**, **Live drag & lift** or **Live reattachment** on **Solve & results** to follow the latest complete checkpoint during a solve. Use the corresponding saved or running case button on **Geometry** to join an existing run. The default checkpoint interval is 100 iterations for the step and 50 for the other cases.
+The Linux assembled solvers, laminar runs, general CAD and adaptive workflows are outside this Windows preview. Structured mesh options and the included Ahmed A8 volume can be used without the optional layer plugin. For Gmsh layer insertion select a Gmsh 5 interpreter supporting the BoundaryLayer plugin and its setNumbers API. Ordinary Gmsh tetrahedra do not require that feature.
 
-On **Geometry**, the straight pipe and Sudo bend offer Gmsh or **Globally symmetric • graded O-grid**. Choi uses the mirrored square grid. On **Mesh controls** choose the first normal thickness, preview the inlet and check the predicted cell count. The default growth ratio is 1.2. Confirm the achieved y⁺ after solving.
+## Troubleshooting
 
-For an existing M5.2 installation, run `bash launch.sh` from this folder. It opens this version alongside the installed GUI. Both step cases default to PERF13. Other RANS benchmarks retain PERF10 and offer PERF13 in the solver list. The first PERF13 launch builds its own CUDA libraries with nvcc and g++. The existing PERF10 installation stays intact. See the [benchmark guide](docs/benchmark.md) for the optional assembled inlet update and the comparison procedure.
+- If the executable is missing, use **LiteSolve-A.cmd** for a console launch once the Python dependencies are installed. The CPU worker requires the runtime and SDK installations listed in START-HERE.txt. The GPU route needs the C++ and CUDA tools.
+- If setup cannot locate MSVC, check the **Desktop development with C++** workload and run setup from an x64 Native Tools Command Prompt for Visual Studio 2022. In that same prompt, run **set LITESOLVE_SIMD=off** to select the portable MSVC build if you need to diagnose a Clang problem. Keep this setting when launching from the prompt.
+- To target an RTX 3060 explicitly, run **set CUDA_ARCH=sm_86** in Command Prompt before running **Build-GPU.cmd** and launching. Otherwise the builder detects the target automatically. The CUDA Toolkit must support the selected GPU and host compiler.
+- Use a writable local folder. If a build cannot replace an in-use DLL, close active sessions before retrying. The CPU and GPU build directories are separate. Re-run **Setup-Windows.cmd** after a compiler installation or update.
+- The application uses local projects and does not publish your runs. Logs are saved alongside the setup scripts and in the case directories. Check paths before sharing a log.
 
-## Reuse a prepared SIMPLE mesh
+## Verification and licensing
 
-Run these commands from the extracted release directory, setting PROJECT to your project folder.
+The dependency tests use isolated files, simulated compilers and simulated installer responses. Windows compilation, desktop integration and numerical performance need local verification. Setup runs no CFD cases.
 
-```bash
-PROJECT="$HOME/Downloads/LiteSolve-A_Unified_results/project_YYYYMMDD_HHMMSS_ID"
-bash run_perf13.sh "$PROJECT" --check
-bash run_perf13.sh "$PROJECT" --gpu 1 --threads 16
-```
-
-This starts from the saved mesh initial conditions and writes a new run. A previous resident run folder containing case.json also works. See the [step guide](docs/step.md) for numerical settings, live results and memory reporting.
-
-## Full installation including GPU solvers
-
-Linux, Python, a C++17/OpenMP compiler, Git, and an NVIDIA GPU with the CUDA toolkit for the complete beta build. Gmsh 5 with the boundary-layer plugin is required for 3D layer insertion; Gmsh 4 can generate ordinary tetrahedral meshes. Install ParaView separately for external visualization.
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-export NVCC=/usr/local/cuda/bin/nvcc  # adjust to your toolkit
-export CUDA_ARCH=sm_86              # adjust to your GPU
-.venv/bin/python tools/install_beta.py --gpu 0 --threads 8
-```
-
-Use the launch command and solver paths printed by the installer. Existing installations are not overwritten. Users of an existing M5.2 installation can skip this installation step. A separate Gmsh 5 Python environment can be selected in the Geometry page. See [installation details](docs/install.md).
-
-## License
-
-GPL-3.0 beta distribution; inherited Apache-2.0 NodalS and MIT component notices are retained. External tools and libraries retain their respective licenses. See [license and source provenance](licenses/PROVENANCE.md).
+See [COPYING](COPYING) and the notices in [licenses](licenses). The native Windows additions are distributed under GPL-3.0-or-later. Microsoft MPI, Visual Studio, Python, NVIDIA CUDA and other runtime dependencies are obtained separately.

@@ -18,8 +18,10 @@
 #include <utility>
 #include <vector>
 #include <thread>
+#ifndef _WIN32
 #include <sys/resource.h>
 #include <unistd.h>
+#endif
 
 namespace nodals_gpu {
 
@@ -51,6 +53,10 @@ inline double g8_pm2_symmetry_rel(const CSRHost&A)
 
 inline double g8_pm0_rss_mib()
 {
+#ifdef _WIN32
+  // The Windows worker reports process memory through psutil.
+  return -1.0;
+#else
   long pages=0;
   FILE*f=std::fopen("/proc/self/statm","r");
   if(f){
@@ -61,13 +67,18 @@ inline double g8_pm0_rss_mib()
   const long ps=sysconf(_SC_PAGESIZE);
   return (pages>0 && ps>0)
       ? (double)pages*(double)ps/(1024.0*1024.0) : -1.0;
+#endif
 }
 
 inline double g8_pm0_hwm_mib()
 {
+#ifdef _WIN32
+  return -1.0;
+#else
   struct rusage r{};
   if(getrusage(RUSAGE_SELF,&r)!=0)return -1.0;
   return (double)r.ru_maxrss/1024.0;
+#endif
 }
 
 inline void g8_pm0_stage(

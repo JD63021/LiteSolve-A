@@ -79,14 +79,14 @@ class StepWorkspace(BenchmarkBase):
 
     def source_req(self):
         root=Path(self.solver_root.text()).expanduser().resolve()
-        if self.mode.currentData()!='mpi_simple' and not (root/'run_unified.py').is_file():raise ValueError('Select the installed NodalS solver directory')
+        if self.mode.currentData()!='mpi_simple' and not getattr(self,'bundled_rans',False) and not (root/'run_unified.py').is_file():raise ValueError('Select the installed NodalS solver directory')
         return dict(source='ve_step',step_id=self.benchmark_id,structured=self.method.currentData(),solver_root=str(root),
                     cap=integer(self.cap.text(),'Maximum tetrahedra',1,10000000))
 
     def build_physics(self):
         super().build_physics()
         self.pages.widget(1).widget().layout().itemAt(1).widget().setText(
-            'Select CPU MPI SIMPLE or keep the default PERF13 GPU solver. PERF10 also offers FGMRES with SIMPLE. The floor, step, upstream wall and ceiling use SST wall functions. Both sidewalls use the condition selected on the first page.')
+            'Choose CPU MPI, GPU PERF13 or GPU PERF10. The floor, step, upstream wall and ceiling use SST wall functions. Both sidewalls use the condition selected on the first page.')
 
     def build_patches(self):
         super().build_patches()
@@ -241,8 +241,8 @@ class StepWorkspace(BenchmarkBase):
         x,y,z=grid.axes(p)
         dialog=QDialog(self)
         dialog.setWindowTitle('Step grid • brick edges before tetrahedral splitting')
-        dialog.resize(1100,760)
-        box=QVBoxLayout(dialog)
+        from .readability import dialog_layout
+        box=dialog_layout(dialog,1100,760)
         fig=Figure(figsize=(10,6),layout='constrained')
         canvas=FigureCanvasQTAgg(fig)
         box.addWidget(NavigationToolbar2QT(canvas,dialog))
@@ -308,6 +308,8 @@ class StepWorkspace(BenchmarkBase):
         return d
 
     def solver_command(self,cfg):
+        if getattr(self,'bundled_rans',False):
+            return super().solver_command(cfg)
         if cfg.get('resident_engine') in ('perf13','mpi'):return super().solver_command(cfg)
         adapter=ROOT.parent/'installers/resident/resident/run_resident.py'
         if adapter.is_file():return [str(adapter),'--solver-root',self.scan_req['solver_root']]
@@ -320,7 +322,7 @@ class StepWorkspace(BenchmarkBase):
         self.watch_button=self.button(row,'Live reattachment',lambda:self.watch(self.run_dir))
         self.button(row,'Compare saved step run…',self.attach_running)
         row.addStretch(1)
-        self.pages.widget(5).layout().insertLayout(2,row)
+        self.run_layout.insertLayout(2,row)
 
 class StepPanel(QWidget):
     def __init__(self,parent,data,folder,embedded=True):

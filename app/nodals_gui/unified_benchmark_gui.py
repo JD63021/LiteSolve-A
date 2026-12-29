@@ -2,7 +2,7 @@
 """Benchmark workspace: same geometry/physics/BC/mesh/review/solve workflow.
 Independent workspaces share the Gmsh mesher and the solver workflow.
 """
-import json,sys
+import json,math,re,sys
 from pathlib import Path
 from PySide6.QtCore import Qt,QUrl,QSignalBlocker
 from PySide6.QtGui import QDesktopServices,QPixmap
@@ -13,6 +13,21 @@ from . import unified_choi as choi
 from .symmetric_mesh import plan
 from .unified_benchmark import BENCHMARKS,LAMINAR_BENCHMARKS,PIPE_ID,spec,guidance,inlet_defaults,target_height
 from . import unified_sudo as sudo
+
+
+def reynolds_number(text):
+    """Accept plain numbers, scientific notation and common engineering input."""
+    text=text.strip()
+    factor=1.
+    if text.endswith(('k','K','M')):
+        factor=1.e6 if text.endswith('M') else 1.e3
+        text=text[:-1].strip()
+    if re.fullmatch(r'\d{1,3}(?:,\d{3})+(?:\.\d+)?',text):
+        text=text.replace(',','')
+    try:
+        return positive(float(text)*factor,'Reynolds number')
+    except (ValueError,OverflowError):
+        raise ValueError('Enter a positive Reynolds number such as 1000000, 1e6 or 1M.') from None
 
 class BenchmarkBase(UnifiedWorkspace):
     def __init__(self,*args,**kwargs):
@@ -90,23 +105,79 @@ class BenchmarkBase(UnifiedWorkspace):
         form.setRowVisible(self.fast_smoother,not mpi)
         for key in ('threads','gpu','fg_tol','fg_cap','restart','pcd_tol','dt','end','picard_tol','picard_cap'):
             form.setRowVisible(self.fields[key],not mpi)
-        self.solver_root.parentWidget().setEnabled(not mpi)
+        bundled=getattr(self,'bundled_rans',False)
+        self.solver_root.parentWidget().setEnabled(not (mpi or bundled))
         self.solver_root.parentWidget().setToolTip('The MPI solver is included in LiteSolve-A.' if mpi else '')
+        if bundled:
+            self.pressure_control(mode)
+            self.solver_root.parentWidget().setToolTip('The Windows RANS engines are included.')
+            for key in ('fg_tol','fg_cap','restart'):
+                form.setRowVisible(self.fields[key],mode=='resident_coupled')
+            for key in ('pcd_tol','dt','end','picard_tol','picard_cap'):
+                form.setRowVisible(self.fields[key],False)
+            form.setRowVisible(self.fast_smoother,False)
         if mpi:
             self.wall.setCurrentIndex(self.wall.findData('bf3'))
             self.wall.setEnabled(False)
             self.smoother.setCurrentIndex(self.smoother.findData('l1jacobi'))
             self.smoother.setEnabled(False)
 
+    def pressure_control(self,mode):
+        from .unified_step import STEP_ID,SLIP_ID
+        form=self._mpi_form
+        if 'pressure_relaxation' not in self.fields:
+            self._pressure_values={}
+            self._pressure_mode=None
+            edit=QLineEdit()
+            self.fields['pressure_relaxation']=edit
+            row=form.getWidgetPosition(self.fields['relax'])[0]
+            form.labelForField(self.fields['relax']).setText('Steady outer relaxation')
+            form.insertRow(row+1,'Pressure relaxation',edit)
+        edit=self.fields['pressure_relaxation']
+        if self._pressure_mode==mode:
+            return
+        if self._pressure_mode is not None:
+            self._pressure_values[self._pressure_mode]=edit.text()
+        self._pressure_mode=mode
+        # Match the original MPI, step and resident GPU defaults.
+        default='0.3'
+        if mode=='mpi_simple' and self.benchmark_id!=SLIP_ID:
+            default='0.7'
+        elif mode=='perf13_simple' and self.benchmark_id==STEP_ID:
+            default='0.99'
+        edit.setText(self._pressure_values.get(mode,default))
+        coupled=mode=='resident_coupled'
+        label='Pressure relaxation (SIMPLE startup only)' if coupled else 'Pressure relaxation'
+        form.labelForField(edit).setText(label)
+        tip='Scales the SIMPLE pressure and associated velocity corrections. Range (0, 1].'
+        if coupled:
+            tip+=' Applies to the first two iterations. The FGMRES preconditioner uses full corrections.'
+        edit.setToolTip(tip)
+
     def get_settings(self):
         s=super().get_settings()
+        if getattr(self,'bundled_rans',False):
+            from .unified_bridge import pressure_factor
+            s['pressure_relaxation']=pressure_factor(s['pressure_relaxation'])
+            s['bundled_rans']=True
         if s['physics']!='rans' or s['scheme']!='steady':raise ValueError('Benchmark requires steady RANS')
         return s
     def save_edits(self):
         self.require_prepared();c=json.loads(self.edit_case.toPlainText())
+        if getattr(self,'bundled_rans',False):
+            from .unified_bridge import pressure_factor
+            if not isinstance(c.get('pressure_relaxation'),(int,float)):
+                raise ValueError('Enter pressure_relaxation as a number in the editable case.')
+            self._run_pressure_factor=pressure_factor(c['pressure_relaxation'])
         for k in ('benchmark_spec','benchmark_continuity_scale'):
             if c.get(k)!=self.prepared_cfg.get(k):raise ValueError('Benchmark metadata and reference scales are protected; prepare again')
         return super().save_edits()
+    def launch(self,stage,cmd):
+        if stage=='solve' and getattr(self,'bundled_rans',False):
+            scope='SIMPLE startup only' if self.mode.currentData()=='resident_coupled' else 'SIMPLE'
+            self.log.appendPlainText(f'Pressure relaxation = {self._run_pressure_factor:g} ({scope})')
+        super().launch(stage,cmd)
+
     def attach_running(self):
         folder=QFileDialog.getExistingDirectory(self,'Select a run folder containing case.json',
                                                str(self.run_dir or self.output_root.text() or Path.home()))
@@ -156,7 +227,10 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.bulk_first.clear();self.bulk_layers.setText('3');self.bulk_ratio.setText('1.2')
         self.physics_changed();self.update_guidance();self.status.setText('Scan the Choi bend to use the developed square-duct inlet.' if self.is_choi else 'Scan the Sudo geometry to set the one-seventh inlet.' if self.is_bend else 'Enter pipe diameter and Reynolds number, then scan the geometry.')
         # Update the advisory from current conditions without altering any mesh control.
-        self.fields['nu'].textChanged.connect(self.update_guidance);self.diameter.textChanged.connect(self.update_guidance);self.target_re.textChanged.connect(self.update_guidance);self.bc_table.itemChanged.connect(self.update_guidance)
+        self.target_re.textChanged.connect(self.flow_changed)
+        self.fields['nu'].textChanged.connect(self.flow_changed)
+        self.diameter.textChanged.connect(self.update_guidance)
+        self.bc_table.itemChanged.connect(self.inlet_changed)
         self.pages.currentChanged.connect(self.update_guidance)
         self.target_yp.textChanged.connect(self.update_guidance)
         self.bulk_layers.textChanged.connect(self.update_guidance)
@@ -180,7 +254,11 @@ class BenchmarkWorkspace(BenchmarkBase):
         length=self.model.spec()['length_m'] if self.is_bend else 4.445
         self.length=self.line(f,'Total centreline length [m]' if self.is_bend else 'Length L = 50D [m]',f'{length:.9g}')
         self.length.setReadOnly(True)
-        self.target_re=self.line(f,'Initial Reynolds number (sets inlet on scan)',72600 if self.is_choi else 60000 if self.is_bend else 20 if self.is_laminar else 100000)
+        self.target_re=self.line(f,'Initial Reynolds number (sets inlet on scan)' if self.is_laminar else 'Target Reynolds number',72600 if self.is_choi else 60000 if self.is_bend else 20 if self.is_laminar else 100000)
+        if not self.is_laminar:
+            self.flow_summary=QLabel()
+            self.flow_summary.setWordWrap(True)
+            f.addRow('Inlet',self.flow_summary)
         if self.is_choi:
             self.note(l,'Choi square U-bend   •   Side 88.9 mm, radius 3.375D, 1 m inlet and 0.4 m outlet. Uses the developed three-component square-duct velocity profile at your bulk speed. Reference data stay at nominal Re 72,600.')
         elif self.is_bend:
@@ -188,7 +266,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         elif self.is_laminar:
             self.note(l,'The inlet is parabolic with zero velocity at the rim. Scan to set the bulk speed from Re, diameter and viscosity. The comparison uses the measured inlet flux. Change the mesh to study pressure and profile errors.')
         else:
-            self.note(l,'The initial Re sets the inlet speed using the current viscosity and diameter. Inlet speed and turbulence remain editable on Boundary patches. The Moody comparison uses the solved inlet flux.')
+            self.note(l,'Changing Re or viscosity updates inlet speed, k and ω. Editing inlet speed updates Re. Check wall spacing and prepare the case again after changes. Moody uses the measured inlet flux.')
         self.solver_root=self.path(f,'Unified NodalS solver folder',self.settings.value('solver_root',str(SOLVER)),True)
         default=Path.home()/'miniconda3/bin/python';default=str(default if default.exists() else Path(sys.executable));self.solver_python=self.path(f,'Solver Python',self.settings.value('solver_python',default))
         self.mesher_python=self.path(f,'Gmsh / mesher Python',self.settings.value('mesher_python',sys.executable));self.output_root=self.path(f,'Project parent folder',self.settings.value('output_root',str(Path.home()/'Downloads/LiteSolve-A_Unified_results')),True)
@@ -217,7 +295,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         r['length']=self.model.spec()['length_m'] if self.is_bend else 50*r['diameter']
         return r
     def scan(self):
-        D=positive(self.diameter.text(),'D');inlet_defaults(D,self.fields['nu'].text(),self.target_re.text())
+        D=positive(self.diameter.text(),'D');self.inlet_target()
         self.bulk_h.setText(format(D/6,'.10g'));self.bulk_local.setText('0');self.bulk_first.clear()
         self.box_lo.setText(f'{-D/4:g},{-D/4:g},{20*D:g}');self.box_hi.setText(f'{D/4:g},{D/4:g},{30*D:g}');self.box_h.setText(str(D/10));self.box_enabled.setChecked(False)
         if self.is_bend:
@@ -230,24 +308,80 @@ class BenchmarkWorkspace(BenchmarkBase):
         if self.method.currentData():
             if not self.grid_first.text().strip() or self.grid_first.text()==getattr(self,'last_applied_estimate',None):self.use_estimate()
             self.mesh_info.setText('Set the first height and grading, then generate the full mirrored mesh.')
+    def inlet_target(self):
+        return inlet_defaults(self.diameter.text(),self.fields['nu'].text(),
+                              reynolds_number(self.target_re.text()))
+
+    def require_geometry(self):
+        super().require_geometry()
+        if not self.is_laminar:
+            self.inlet_target()
+
+    def flow_invalidated(self):
+        self.prepared_key=None
+        if hasattr(self,'prepared_cfg'):
+            self.review_info.setText('Inlet changed. Check wall spacing and prepare again.')
+            self.review_info.setToolTip('Displayed case is from the last preparation. Reprepare to apply new inputs.')
+
+    def flow_changed(self,*_):
+        if self._syncing:return
+        self.flow_invalidated()
+        if self.meta:
+            try:
+                self.apply_initial_re()
+                self.status.setText(self.flow_summary.text()+'   •   Check wall spacing and prepare again.')
+                return
+            except (ValueError,OverflowError) as exc:
+                self.status.setText(str(exc))
+        self.update_guidance()
+
+    def inlet_changed(self,item):
+        if self._syncing:return
+        row=item.row()
+        if item.column() in (2,3,4) and self.bc_table.cellWidget(row,1).currentData()=='inlet':
+            self.flow_invalidated()
+            if item.column()==2:
+                try:
+                    speed=positive(item.text(),'Inlet speed')
+                    value=speed*positive(self.diameter.text(),'D')/positive(self.fields['nu'].text(),'nu')
+                    # An explicit speed edit leaves manually entered turbulence intact.
+                    with QSignalBlocker(self.target_re):
+                        self.target_re.setText(format(value,'.12g'))
+                    self.status.setText(f'Inlet speed sets Re {value:,.0f}. Review k and ω before preparing.')
+                except (ValueError,OverflowError):
+                    pass
+            self.bc_cache.update(self.current_conditions())
+        self.update_guidance()
+
+    def get_boundaries(self):
+        assign,conditions=super().get_boundaries()
+        if not self.is_laminar:
+            ins=[v for v in conditions.values() if v['type']=='inlet']
+            if len(ins)!=1:raise ValueError('Benchmark needs one inlet group')
+            if not math.isclose(float(ins[0]['speed']),self.inlet_target()['speed_m_s'],rel_tol=1e-9):
+                raise ValueError('Inlet disagrees with target Re. Apply target Re on Boundary patches and prepare again.')
+        return assign,conditions
+
     def apply_initial_re(self):
-        self.require_geometry();v=inlet_defaults(self.scan_req['diameter'],self.fields['nu'].text(),self.target_re.text());found=0
-        for i in range(self.bc_table.rowCount()):
-            if self.bc_table.cellWidget(i,1).currentData()=='inlet':
-                found+=1
-                for j,k in ((2,'speed_m_s'),(3,'k'),(4,'omega')):self.bc_table.item(i,j).setText(format(v[k],'.12g'))
-        if found!=1:raise ValueError('Benchmark needs one inlet group')
+        self.require_geometry()
+        v=self.inlet_target()
+        rows=[i for i in range(self.bc_table.rowCount()) if self.bc_table.cellWidget(i,1).currentData()=='inlet']
+        if len(rows)!=1:raise ValueError('Benchmark needs one inlet group')
+        self.flow_invalidated()
+        with QSignalBlocker(self.bc_table):
+            for j,k in ((2,'speed_m_s'),(3,'k'),(4,'omega')):
+                self.bc_table.item(rows[0],j).setText(format(v[k],'.12g'))
         self.bc_cache.update(self.current_conditions())
         self.update_guidance()
         profile='Developed square inlet' if self.is_choi else 'One-seventh inlet' if self.is_bend else 'Uniform inlet'
         self.status.setText(f"{profile}   •   Bulk speed {v['speed_m_s']:.6g} m/s   •   5% turbulence intensity, length scale 0.07D")
     def build_patches(self):
         super().build_patches()
-        l=self.pages.widget(2).layout()
+        l=self.patch_layout
         if self.is_bend:
             self.bc_table.horizontalHeaderItem(2).setText('Bulk speed [m/s]')
             self.note(l,'Developed square-duct velocity at the chosen bulk speed. Edit the uniform inlet k and ω as usual.' if self.is_choi else 'One-seventh inlet normalized to the specified bulk speed. Edit k and ω as usual. Use zero outlet traction.')
-        self.button(l,'Apply initial Re to inlet (updates speed, k and omega)',lambda:self.guard(self.apply_initial_re))
+        self.button(l,'Apply target Re to inlet (reset speed, k and ω)',lambda:self.guard(self.apply_initial_re))
     def build_mesh(self):
         super().build_mesh();l=self.pages.widget(3).widget().layout()
         # The old remesh shortcut is not appropriate for a fixed 50D benchmark.
@@ -324,8 +458,8 @@ class BenchmarkWorkspace(BenchmarkBase):
         dialog=QDialog(self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowTitle('Inlet mesh preview')
-        dialog.resize(830,820)
-        box=QVBoxLayout(dialog)
+        from .readability import dialog_layout
+        box=dialog_layout(dialog,830,820)
         title=QLabel(f"{p['method']}   •   {len(tri):,} inlet triangles   •   First height {p['first_m']*1000:.5g} mm")
         title.setWordWrap(True)
         box.addWidget(title)
@@ -397,16 +531,30 @@ class BenchmarkWorkspace(BenchmarkBase):
 
     def remesh_pipe(self):
         raise ValueError('Scan the selected benchmark and generate its mesh again.')
+
+    def sync_layers(self,*args):
+        super().sync_layers(*args)
+        if self._syncing or self.is_laminar or not hasattr(self,'layer_table'):return
+        for row in range(self.layer_table.rowCount()):
+            box=self.layer_table.cellWidget(row,3)
+            if box is not None:
+                box.toggled.connect(self.update_guidance)
+        self.update_guidance()
+
     def update_guidance(self,*_):
         if not hasattr(self,'yplus_label') or self._syncing:return
         try:
             D=positive(self.diameter.text(),'D');nu=positive(self.fields['nu'].text(),'nu')
             b=[v for v in self.current_conditions().values() if v['type']=='inlet'] if hasattr(self,'bc_table') else []
-            if self.meta and b:
+            target=self.inlet_target()['speed_m_s']
+            if self.meta and b and D==self.scan_req['diameter']:
                 if len(b)!=1:raise ValueError('Use one inlet group')
                 U=positive(b[0]['speed'],'Inlet speed')
-            else:U=inlet_defaults(D,nu,self.target_re.text())['speed_m_s']
+                if not math.isclose(U,target,rel_tol=1e-9):
+                    raise ValueError('Inlet disagrees with target Re. Apply target Re on Boundary patches.')
+            else:U=target
             g=guidance(D,nu,U)
+            self.flow_summary.setText(f"Re {g['Re']:,.0f}   •   Bulk speed {U:.7g} m/s")
             height,centroid=target_height(g,self.target_yp.text())
             self.thickness.setText(f'{height:.9g}')
             lo,hi=g['ideal_tet_height_m']
@@ -422,11 +570,16 @@ class BenchmarkWorkspace(BenchmarkBase):
                     raise ValueError(f'This target needs {height:.5g} m. The mirrored mesh requires less than {limit:.5g} m. Reduce target y⁺.')
                 primary=(f'Estimated first height {1000*height:.4g} mm for a centroid distance of {1000*centroid:.4g} mm. '
                          f'The mirrored grid requires a first height below {1000*limit:.5g} mm.')
-                detail='Use the estimate or enter a different first height for all walls. The solver samples at the tetrahedron centroid. Verify y⁺ after solving.'
+                detail=self.flow_summary.text()+'   •   Use the estimate or enter a different first height for all walls. Verify y⁺ after solving.'
                 if self.is_choi:detail+=' This estimate uses the square duct hydraulic diameter.'
                 if self.is_bend:detail+=' Local wall shear varies around the bend.'
             elif self.is_bend:
                 detail+=' Select all three walls for continuous layers. Wall shear varies around the bend.'
+            if self.meta and not self.method.currentData():
+                walls=[self.layer_table.cellWidget(i,3) for i in range(self.layer_table.rowCount())]
+                walls=[box for box in walls if box and box.isEnabled()]
+                if walls and not any(box.isChecked() for box in walls):
+                    primary+='   Wall layers are OFF. Check Layer on to use the entered thickness.'
             if g['Re']<10000:detail+=' Near transition, this estimate is less reliable.'
             if g['warning'] and not self.method.currentData():detail+=' '+g['warning']
             try:
@@ -439,14 +592,33 @@ class BenchmarkWorkspace(BenchmarkBase):
             self.layer_input_label.setText(primary);self.yplus_label.setText(detail)
         except (ValueError,KeyError,TypeError,OverflowError) as e:
             self.thickness.clear()
+            if hasattr(self,'flow_summary'):self.flow_summary.setText(str(e))
             self.layer_input_label.setText('BOUNDARY LAYER INPUT — recommendation unavailable')
             self.yplus_label.setText('Wall-height guidance: '+str(e))
         if hasattr(self,'grid_plan'):self.update_plan()
+    def prepare_complete(self):
+        super().prepare_complete()
+        if not self.is_laminar:
+            self.review_info.setToolTip('')
+            self.review_info.setText('Prepared   •   '+self.prepared_flow()+'\n'+str(self.project/'model.case'))
+            self.status.setText('Case ready   •   '+self.prepared_flow())
+
+    def prepared_flow(self):
+        cfg=self.prepared_cfg
+        speed=next(v['speed_m_s'] for v in cfg['boundaries'].values() if v['type']=='velocity_inlet')
+        value=speed*self.scan_req['diameter']/cfg['nu']
+        return f'Re {value:,.0f}   •   Bulk speed {speed:.7g} m/s'
+
+    def launch(self,stage,cmd):
+        if stage=='solve' and not self.is_laminar:
+            self.log.appendPlainText('Prepared inlet   •   '+self.prepared_flow())
+        super().launch(stage,cmd)
+
     def prepare_data(self):
         d=super().prepare_data();d['benchmark_spec']=self.model.spec() if self.is_bend else spec(self.scan_req['diameter']);return d
     def build_run(self):
         super().build_run()
-        l=self.pages.widget(5).layout()
+        l=self.run_layout
         row=QHBoxLayout()
         self.watch_button=self.button(row,'Live Choi / Azore' if self.is_choi else 'Live Sudo / Kim' if self.is_bend else 'Live Moody',lambda:self.watch(self.run_dir))
         if self.is_bend:
@@ -521,8 +693,8 @@ class MoodyDialog(QDialog):
         super().__init__(parent)
         if embedded:self.setWindowFlags(Qt.WindowType.Widget)
         self.setWindowTitle('Turbulent pipe • Moody benchmark')
-        self.resize(1250,720)
-        l=QVBoxLayout(self)
+        from .readability import dialog_layout
+        l=dialog_layout(self,1250,720,embedded)
         label='CONVERGED' if d['converged'] else ('INTERIM' if d.get('final_checkpoint') is False else 'NOT CONVERGED — diagnostic only')
         text=QLabel(f"{label}   |   Iteration {d['checkpoint_step']}\nRe = {d['Re']:,.0f}  |  Measured inlet bulk speed = {d['measured_Ub_m_s']:.6g} m/s  |  Reference Darcy f = {d['reference_darcy']:.7g}\nD = {d['benchmark']['diameter_m']:.6g} m  |  Smooth-pipe reference pressure gradient = {d['reference_gradient_Pa_m']:.6g} Pa/m")
         text.setWordWrap(True);l.addWidget(text)
@@ -557,8 +729,8 @@ class SudoDialog(QDialog):
         super().__init__(parent)
         if embedded:self.setWindowFlags(Qt.WindowType.Widget)
         self.setWindowTitle('Sudo 90° bend   •   Secondary flow and velocity profiles')
-        self.resize(1300,790)
-        layout=QVBoxLayout(self)
+        from .readability import dialog_layout
+        layout=dialog_layout(self,1300,790,embedded)
         fit=d['fits']['LiteSolve']
         beta=f"{fit['beta']:.5f}" if fit else 'undefined'
         yp=d.get('reported_centroid_yplus')
@@ -601,8 +773,8 @@ class ChoiDialog(QDialog):
         super().__init__(parent)
         if embedded:self.setWindowFlags(Qt.WindowType.Widget)
         self.setWindowTitle('Choi U-bend   •   Choi measurements and Azore CFD')
-        self.resize(1360,810)
-        layout=QVBoxLayout(self)
+        from .readability import dialog_layout
+        layout=dialog_layout(self,1360,810,embedded)
         overall=d['scores'][-1]
         title=(f"Iteration {d['checkpoint_step']:,}   •   Re {d['Re']:,.0f}   •   "
                f"RMSE vs Choi {overall['rmse_m_s']:.3f} m/s ({overall['rmse_pct_Uref']:.2f}% of reference speed)")

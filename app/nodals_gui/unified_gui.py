@@ -37,10 +37,19 @@ class UnifiedWorkspace(QWidget):
     def __init__(self,parent=None,expert=False):
         super().__init__(parent);self.expert=expert;self.project=None;self.meta=None;self.mesh_key=None;self.prepared_key=None;self.run_dir=None;self.active=None;self.buffer='';self.token=None;self._syncing=False;self.fields={};self.layer_cache={};self.bc_cache={};self.loaded_case=None;self.history_mtime=None;self.pipe_preset=None;self.face_run=None;self.show_face_dialog=False
         self.settings=QSettings('MathBridge','LiteSolve-A-Unified');v=QVBoxLayout(self)
-        title=QLabel('Expert workspace' if expert else 'Stepwise simulation');title.setProperty('font_scale',1.3);v.addWidget(title)
-        sub=QLabel('NodalS-lite  •  steady laminar/RANS  •  fast transient laminar  •  named boundaries');sub.setWordWrap(True);v.addWidget(sub)
+        self.native_ui=getattr(parent,'windows_native',False)
+        if self.native_ui:
+            from .windows_workspace import StatusLine
+            v.setContentsMargins(0,0,0,0)
+            self.status=StatusLine()
+        else:
+            title=QLabel('Expert workspace' if expert else 'Stepwise simulation');title.setProperty('font_scale',1.3);v.addWidget(title)
+            sub=QLabel('NodalS-lite  •  steady laminar/RANS  •  fast transient laminar  •  named boundaries');sub.setWordWrap(True);v.addWidget(sub)
+            self.status=QLabel()
+            self.status.setWordWrap(True)
+        self.status.setText('Choose the geometry or use the validated pipe.')
         self.pages=QTabWidget() if expert else QStackedWidget();v.addWidget(self.pages,1)
-        self.status=QLabel('Choose the geometry or use the validated pipe.');self.status.setWordWrap(True);v.addWidget(self.status)
+        v.addWidget(self.status)
         self.build_geometry();self.build_physics();self.build_patches();self.build_mesh();self.build_review();self.build_run()
         if not expert:
             nav=QHBoxLayout();v.addLayout(nav);self.back=self.button(nav,'← Back',lambda:self.go(self.pages.currentIndex()-1));nav.addStretch();self.counter=QLabel();nav.addWidget(self.counter);self.next=self.button(nav,'Next →',lambda:self.go(self.pages.currentIndex()+1));self.show_step(0)
@@ -49,11 +58,13 @@ class UnifiedWorkspace(QWidget):
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll_history);self.timer.start(700)
 
     def button(self,l,text,fn):
-        b=QPushButton(text);b.clicked.connect(fn);b.setMinimumHeight(43);l.addWidget(b);return b
+        b=QPushButton(text);b.clicked.connect(fn);b.setMinimumHeight(28 if self.native_ui else 43);l.addWidget(b);return b
     def note(self,l,text):
         w=QLabel(text);w.setWordWrap(True);l.addWidget(w);return w
     def page(self,name,scroll=False):
-        w=QWidget();l=QVBoxLayout(w);l.setSpacing(12)
+        w=QWidget();l=QVBoxLayout(w);l.setSpacing(7 if self.native_ui else 12)
+        if self.native_ui and name in (NAMES[2],NAMES[4]):
+            scroll=True
         if scroll:
             a=QScrollArea();a.setWidgetResizable(True);a.setWidget(w);page=a
         else:page=w
@@ -121,7 +132,7 @@ class UnifiedWorkspace(QWidget):
         except Exception:self.pipe_preset=None;raise
     def source_req(self):
         kind=self.source.currentData();path=self.geom_path.text().strip();root=Path(self.solver_root.text()).expanduser().resolve()
-        if self.mode.currentData()!='mpi_simple' and not (root/'run_unified.py').is_file():raise ValueError('Unified solver directory missing run_unified.py: '+str(root))
+        if self.mode.currentData()!='mpi_simple' and not getattr(self,'bundled_rans',False) and not (root/'run_unified.py').is_file():raise ValueError('Unified solver directory missing run_unified.py: '+str(root))
         r=dict(source=kind,solver_root=str(root),cap=int(self.cap.text()) if hasattr(self,'cap') else 500000)
         if kind=='benchmark':r['benchmark']=self.benchmark.currentData()
         elif kind in ('cylinder','sudo90','choi180'):r.update(diameter=positive(self.diameter.text(),'Diameter'),length=positive(self.length.text(),'Length'))
@@ -184,12 +195,16 @@ class UnifiedWorkspace(QWidget):
             for key in ('fg_tol','fg_cap','restart','pcd_tol'):
                 s[key]=str(DEFAULT[key])
         else:s['gpu']=int(s['gpu'])
+        if getattr(self,'bundled_rans',False) and s['mode'] in ('resident_simple','perf13_simple'):
+            # Hidden FGMRES edits belong to the coupled mode only.
+            for key in ('fg_tol','fg_cap','restart'):
+                s[key]=str(DEFAULT[key])
         if not 0<=s['gpu']<=64:raise ValueError('GPU index must be 0–64')
         # Validate controls before boundary preparation, using harmless dummy inlet values.
         configure({},s,{'inlet':dict(type='velocity_inlet',speed_m_s=1.,k=.01,omega=1.),'outlet':dict(type='pressure_outlet',pressure_Pa=0.)},'mesh.npz','run')
         return s
     def build_patches(self):
-        l=self.page(NAMES[2]);self.patch_note=self.note(l,'Select one or several faces (Ctrl/Shift or click in the 3D view). Assign a patch name, then edit the boundary type and values once per patch. A patch may include disconnected faces; inlet direction is local inward normal.')
+        l=self.page(NAMES[2]);self.patch_layout=l;self.patch_note=self.note(l,'Select one or several faces (Ctrl/Shift or click in the 3D view). Assign a patch name, then edit the boundary type and values once per patch. A patch may include disconnected faces; inlet direction is local inward normal.')
         split=QSplitter(Qt.Orientation.Horizontal);l.addWidget(split,2);w=QWidget();ll=QVBoxLayout(w);self.face_table=table(['Face ID','Original surface','Area [m²]','BC group']);ll.addWidget(self.face_table,1);r=QHBoxLayout();ll.addLayout(r);self.group=QLineEdit('wall_1');r.addWidget(self.group,1);self.assign_button=self.button(r,'Assign selected',self.assign_selected);self.button(ll,'Select all wall faces',self.select_walls);split.addWidget(w)
         from .geometry import FaceView
         w=QWidget();vv=QVBoxLayout(w);self.preview_note=self.note(vv,'Original face IDs are preserved after grouping.');self.preview=FaceView(self.select_preview);vv.addWidget(self.preview,1);split.addWidget(w);split.setSizes([650,500]);self.face_table.itemSelectionChanged.connect(self.highlight);self.face_table.itemChanged.connect(self.group_changed)
@@ -361,11 +376,17 @@ class UnifiedWorkspace(QWidget):
         write(self.project/'model.case',cfg);self.review_info.setText('Saved editable case.');return cfg
 
     def build_run(self):
-        l=self.page(NAMES[5]);r=QHBoxLayout();l.addLayout(r);self.button(r,'Start solve',lambda:self.guard(self.run));self.button(r,'Stop solve',self.stop);self.button(r,'Open latest in ParaView',lambda:self.guard(self.open_solution));self.button(r,'Open result folder',lambda:self.guard(self.open_result));self.run_status=self.note(l,'No simulation yet.')
+        if self.native_ui:
+            from .windows_workspace import build_solve_page
+            build_solve_page(self)
+            return
+        l=self.page(NAMES[5]);self.run_layout=l;r=QHBoxLayout();l.addLayout(r);self.button(r,'Start solve',lambda:self.guard(self.run));self.button(r,'Stop solve',self.stop);self.button(r,'Open latest in ParaView',lambda:self.guard(self.open_solution));self.button(r,'Open result folder',lambda:self.guard(self.open_result));self.run_status=self.note(l,'No simulation yet.')
         r=QHBoxLayout();l.addLayout(r);self.button(r,'Integrate faces / patches',lambda:self.guard(self.current_face_results));self.button(r,'Integrate saved run…',lambda:self.guard(self.saved_face_results));self.auto_faces=QCheckBox('Integrate after convergence');self.auto_faces.setChecked(True);r.addWidget(self.auto_faces);r.addStretch(1)
         split=QSplitter(Qt.Orientation.Vertical);l.addWidget(split,1);self.fig=Figure(figsize=(8,4),layout='constrained');self.ax=self.fig.add_subplot(111);self.canvas=FigureCanvasQTAgg(self.fig);self.canvas.setMinimumHeight(260);split.addWidget(self.canvas);self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.document().setMaximumBlockCount(5000);split.addWidget(self.log);self.results=QPlainTextEdit();self.results.setReadOnly(True);split.addWidget(self.results);split.setSizes([320,160,190]);self.plot([])
     def solver_command(self,cfg):
         if cfg.get('resident_engine')=='mpi':return ['-m','cpu_mpi.runner']
+        if cfg.get('resident_engine')=='perf10' and getattr(self,'bundled_rans',False):
+            return ['-m','perf10.runner','--solver-root',self.scan_req['solver_root']]
         if cfg.get('resident_engine')=='perf13':
             return ['-m','perf13.runner','--solver-root',self.scan_req['solver_root']]
         script='run_resident.py' if cfg.get('resident_engine')=='perf10' else 'run_unified.py'
@@ -385,6 +406,7 @@ class UnifiedWorkspace(QWidget):
     def receive(self):
         text=bytes(self.proc.readAllStandardOutput()).decode(errors='replace');self.buffer+=text;lines=self.buffer.split('\n');self.buffer=lines.pop()
         for line in lines:
+            line=line.rstrip('\r')
             if line.startswith('OUTPUT ') and self.active=='solve':self.run_dir=Path(line[7:].strip());self.run_status.setText(str(self.run_dir))
             self.log.appendPlainText(line)
             if self.active and self.active!='solve':
@@ -403,8 +425,14 @@ class UnifiedWorkspace(QWidget):
             self.status.setText(f'{stage} stopped or failed (exit {code}). Inspect log; incomplete runs are not marked passed.')
             if stage=='solve':self.finish_result(code)
             else:
-                if stage=='scan':self.pipe_preset=None
-                if stage=='mesh':
+                if stage=='scan':
+                    self.pipe_preset=None
+                    path=self.job_dir/'scan.log'
+                    reason=next((s.strip() for s in reversed(self.log.toPlainText().splitlines()) if s.strip()),'No worker output')
+                    msg=f'Scan failed (exit {code}).\n{reason[-500:]}\n\nFull log in {path}'
+                    self.geometry_info.setText(msg)
+                    self.alert(msg)
+                elif stage=='mesh':
                     path=self.job_dir/'mesh.log'
                     tail='\n'.join(path.read_text(errors='replace').splitlines()[-16:]) if path.is_file() else '(No worker output)'
                     self.mesh_info.setText('Mesh failed (exit '+str(code)+'). No mesh accepted.\n'+tail+'\nFull log: '+str(path))
@@ -428,7 +456,9 @@ class UnifiedWorkspace(QWidget):
                 h=read(path);self.plot(h);self.history_mtime=stamp
         except (OSError,ValueError,TypeError):pass
     def plot(self,h):
-        self.ax.clear();self.ax.set_yscale('log');trans=bool(h and 'time' in h[-1]);self.ax.set_xlabel('Time [s]' if trans else 'Outer iteration',fontsize=15);self.ax.set_ylabel('Residual',fontsize=15);self.ax.tick_params(labelsize=13);self.ax.grid(True,alpha=.3)
+        # Keep labels proportional on small high-DPI displays.
+        pt=max(8,min(15,self.font().pointSize())) if self.native_ui else 15
+        self.ax.clear();self.ax.set_yscale('log');trans=bool(h and 'time' in h[-1]);self.ax.set_xlabel('Time [s]' if trans else 'Outer iteration',fontsize=pt);self.ax.set_ylabel('Residual',fontsize=pt);self.ax.tick_params(labelsize=max(8,pt-2));self.ax.grid(True,alpha=.3)
         for key,label in [('nonlinear_mom','Momentum'),('nonlinear_cont','Continuity'),('step_rel','Picard relative')]:
             x=[];y=[]
             for i,r in enumerate(h):
@@ -436,7 +466,7 @@ class UnifiedWorkspace(QWidget):
                 except (KeyError,ValueError,TypeError):continue
                 if np.isfinite(v) and v>=0:x.append(t);y.append(max(v,1e-30))
             if x:self.ax.plot(x,y,lw=2.8,label=label,marker='.' if len(x)<25 else None)
-        if self.ax.lines:self.ax.legend(fontsize=13)
+        if self.ax.lines:self.ax.legend(fontsize=max(8,pt-2))
         self.canvas.draw_idle()
     def finish_result(self,code):
         self.poll_history();d={}
@@ -477,9 +507,26 @@ class UnifiedWorkspace(QWidget):
         if not self.run_dir:raise ValueError('No run yet')
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.run_dir)))
     def open_paraview(self,path):
-        exe=shutil.which('paraview')
+        if os.name=='nt':
+            from lite_runtime import paraview_executable
+            exe=paraview_executable(self.settings.value('paraview_exe',''))
+            if not exe:
+                installer=ROOT.parent/'Install-ParaView.cmd'
+                answer=QMessageBox.question(self,'ParaView','Install ParaView now? Choose No to locate an existing paraview.exe.',
+                    QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No|QMessageBox.StandardButton.Cancel)
+                if answer==QMessageBox.StandardButton.Yes:
+                    os.startfile(str(installer))
+                    self.status.setText('After installation, click Open in ParaView again.')
+                    return
+                if answer!=QMessageBox.StandardButton.No:return
+                exe=QFileDialog.getOpenFileName(self,'Select ParaView',os.environ.get('ProgramFiles','C:/Program Files'),
+                    'ParaView (paraview.exe)')[0]
+                if not exe:return
+            self.settings.setValue('paraview_exe',exe)
+        else:
+            exe=shutil.which('paraview')
         if not exe:raise ValueError('ParaView executable is not on PATH')
-        subprocess.Popen([exe,'--data='+str(path)],start_new_session=True)
+        subprocess.Popen([exe,'--data='+str(path)],start_new_session=os.name!='nt')
     def open_solution(self):
         if not self.run_dir:raise ValueError('No run yet')
         p=self.run_dir/'flow.pvd'

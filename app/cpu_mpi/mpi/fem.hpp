@@ -7,6 +7,7 @@
 #include "simd_sst.hpp"
 #include "simd_bf3.hpp"
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 
 namespace dist {
@@ -55,7 +56,7 @@ struct Mesh {
         in.read(reinterpret_cast<char*>(v.data()),sizeof(T)*v.size());
     }
     void input(const std::string& filename,bool local_sweeps) {
-        std::ifstream in(filename,std::ios::binary);
+        std::ifstream in(std::filesystem::u8path(filename),std::ios::binary);
         in.exceptions(std::ios::failbit|std::ios::badbit);
         Ids header,gids;
         read(in,header,7);
@@ -337,7 +338,12 @@ struct Mesh {
         for(int e:wall_cells) {
             int mask=cells[e].mask;
             if(mask&(mask-1)) multi_wall.push_back(e);
-            else wall_groups[__builtin_ctz(mask)].push_back(e);
+            else {
+                int face=0;
+                while(face<4 && !(mask & (1<<face))) ++face;
+                require(face<4,"missing boundary face");
+                wall_groups[face].push_back(e);
+            }
         }
         for(int j=0;j<4;j++) faces_by_corner[j].init(r,wall_groups[j],j,rule.count);
     }

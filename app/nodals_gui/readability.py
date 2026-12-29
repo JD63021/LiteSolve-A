@@ -11,7 +11,7 @@ def scroll_plot(canvas,width,height):
     return scroll
 
 def apply_font(app,root,size):
-    size=max(11,min(25,int(size)))
+    size=max(8,min(25,int(size)))
     f=QFont(app.font());f.setPointSize(size);app.setFont(f)
     mono=QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont);mono.setPointSize(size)
     for w in root.findChildren(QWidget):
@@ -31,3 +31,24 @@ def apply_font(app,root,size):
         if child is not None and child.property('plot_base_width') is not None:
             factor=size/13
             child.setMinimumSize(int(child.property('plot_base_width')*factor),int(child.property('plot_base_height')*factor))
+
+
+def dialog_layout(dialog,width,height,embedded=False):
+    """Limit initial dialog size to the parent monitor's usable area in Qt units."""
+    from PySide6.QtWidgets import QVBoxLayout
+    parent=dialog.parentWidget()
+    if embedded or not getattr(parent,'native_ui',False):
+        dialog.resize(width,height)
+        return QVBoxLayout(dialog)
+    screen=parent.screen().availableGeometry()
+    dialog.resize(min(width,int(.94*screen.width())),min(height,int(.88*screen.height())))
+    dialog.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint,True)
+    frame=QVBoxLayout(dialog)
+    frame.setContentsMargins(0,0,0,0)
+    scroll=QScrollArea()
+    scroll.setWidgetResizable(True)
+    frame.addWidget(scroll)
+    content=QWidget()
+    body=QVBoxLayout(content)
+    scroll.setWidget(content)
+    return body

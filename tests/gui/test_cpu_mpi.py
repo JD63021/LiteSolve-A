@@ -27,7 +27,7 @@ import prepare
 import run as launch
 
 
-def mesh_case(root, kind, side='slip', controls=None):
+def mesh_case(root, kind, side='slip', controls=None, perf13=False, perf10_mode=None):
     """Use the same attached benchmark data as the GUI after named group import."""
     if kind in bm.STEP_IDS:
         X,E,faces,_=step_mesh.build(dict(step_mesh.PREVIEW,near=36,cap=200000))
@@ -56,6 +56,10 @@ def mesh_case(root, kind, side='slip', controls=None):
     conditions={k:dict(type=t,speed=speed,k=.04,omega=20.,pressure=0.) for k,t in types.items()}
     settings=dict(physics='rans',scheme='steady',wall='bf3',mode='mpi_simple',backend='mpi',
                   threads=1,nu=nu,density=1.225)
+    if perf13:
+        settings.update(mode='perf13_simple',backend='gpu',bundled_rans=True)
+    if perf10_mode is not None:
+        settings.update(mode=perf10_mode,backend='gpu',bundled_rans=True)
     if controls is not None:settings['mpi_controls']=controls
     write(root/'prepare.json',dict(settings=settings,assignments={k:k for k in faces},
                                   conditions=conditions,benchmark_spec=spec))
@@ -297,7 +301,7 @@ class MeshContract(unittest.TestCase):
             cfg,m=mesh_case(root,bm.PIPE_ID)
             cfg['measure_memory']=False
             cfg['pressure_atol']=1.e-6
-            (root/'nodals_mpi').touch()
+            (root/('nodals_mpi.exe' if os.name=='nt' else 'nodals_mpi')).touch()
             def fake_prepare(c,folder):
                 c.perm=np.arange(len(c.x))[::-1]
                 c.parts=[{'tets':len(c.e)}]

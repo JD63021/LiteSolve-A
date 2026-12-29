@@ -2,7 +2,7 @@
 """Isolated CUDA PERF13 SIMPLE launcher for an existing LiteSolve named mesh."""
 import argparse
 from datetime import datetime
-import fcntl
+from lite_runtime import WINDOWS, build_lock
 import importlib.util
 import json
 import os
@@ -79,12 +79,14 @@ def configure(c, threads=16, check_mesh=True):
         sys.path.pop(0)
 
 
-def device(gpu):
+def device(gpu, engine='PERF13'):
     if gpu<0:
         raise ValueError('Choose a nonnegative GPU index')
-    if not shutil.which('nvidia-smi'):
-        raise RuntimeError('PERF13 needs an NVIDIA GPU with nvidia-smi available')
-    props = subprocess.check_output(['nvidia-smi','-i',str(gpu),
+    from lite_runtime import nvidia_smi
+    smi=nvidia_smi()
+    if not smi:
+        raise RuntimeError(f'{engine} needs the NVIDIA driver. Run Repair-GPU.cmd to check the installation.')
+    props = subprocess.check_output([smi,'-i',str(gpu),
            '--query-gpu=uuid,name,memory.free,memory.total','--format=csv,noheader,nounits'],
            text=True).strip()
     uuid,name,free,total = [v.strip() for v in props.split(',')]
@@ -93,11 +95,17 @@ def device(gpu):
     os.environ.update(CUDA_VISIBLE_DEVICES=uuid, CUDA_DEVICE_ORDER='PCI_BUS_ID')
     if 'CUDA_ARCH' not in os.environ:
         try:
-            cap=subprocess.check_output(['nvidia-smi','-i',str(gpu),'--query-gpu=compute_cap',
+            cap=subprocess.check_output([smi,'-i',str(gpu),'--query-gpu=compute_cap',
                 '--format=csv,noheader,nounits'],text=True).strip().replace('.','')
         except subprocess.CalledProcessError:
             cap=''
+        if WINDOWS and not cap.isdigit():
+            raise RuntimeError('Set CUDA_ARCH explicitly. NVIDIA did not report a compute capability.')
         os.environ['CUDA_ARCH']='sm_'+(cap if cap.isdigit() else '86')
+    if WINDOWS:
+        # The native builder discovers MSVC and nvcc from the CUDA toolkit.
+        print(f'{engine} GPU {gpu} {name} • free {free} / {total} MiB • {os.environ["CUDA_ARCH"]}',flush=True)
+        return uuid
     if not os.environ.get('NVCC'):
         for nvcc in ('/usr/local/cuda-12.2/bin/nvcc','/usr/local/cuda/bin/nvcc','nvcc'):
             if shutil.which(nvcc):
@@ -106,7 +114,7 @@ def device(gpu):
     for tool in (os.environ.get('NVCC','nvcc'),os.environ.get('CXX','g++')):
         if not shutil.which(tool):
             raise RuntimeError('Missing compiler '+tool+'. Set NVCC and CXX before launching.')
-    print(f'PERF13 GPU {gpu} {name} • free {free} / {total} MiB • {os.environ["CUDA_ARCH"]}',flush=True)
+    print(f'{engine} GPU {gpu} {name} • free {free} / {total} MiB • {os.environ["CUDA_ARCH"]}',flush=True)
     return uuid
 
 
@@ -117,8 +125,7 @@ def run_worker(case):
     # Two GUI instances can start on separate GPUs while this copy is unbuilt.
     build = WALL/'build'
     build.mkdir(exist_ok=True)
-    with (build/'.compile.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+    with build_lock(build/'.compile.lock'):
         prepare(cfg,case)
         import run_a4_adaptive
         from a4_scalar_fgs import install

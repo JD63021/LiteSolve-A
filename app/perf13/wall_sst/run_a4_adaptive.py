@@ -1,5 +1,6 @@
 from perf6_schedule import Schedule,due
-import os, argparse,ctypes as ct,json,time,pathlib,sys,resource
+import os, argparse,ctypes as ct,json,time,pathlib,sys
+from lite_runtime import publish_file
 import numpy as np
 from native_a4_adaptive import Native,ElementParams,arr,ptr,P,ROOT
 from mesh_input import boundary
@@ -209,10 +210,10 @@ def run(cfg):
         fields.update(wall_normal=cfg['wall_normal'],dcc_penalty=cfg.get('dcc_penalty',0.))
         st,sd=units.wall(st,sd)
         fields.update(wall_sampling="centroid",wall_states=st[mesh_order],centroid_sampling=sd[mesh_order])
-        np.savez(out/'checkpoint.tmp.npz',**fields);(out/'checkpoint.tmp.npz').replace(out/'checkpoint.npz')
+        np.savez(out/'checkpoint.tmp.npz',**fields);publish_file(out/'checkpoint.tmp.npz',out/'checkpoint.npz')
         if cfg.get('archive_checkpoints',False):
             d=out/'checkpoints';d.mkdir(exist_ok=True);tmp=d/'checkpoint.tmp.npz';np.savez(tmp,**fields);tmp.replace(d/f'it_{source_iteration+step:06d}.npz')
-        (out/'history.tmp.json').write_text(fp_json(history));(out/'history.tmp.json').replace(out/'history.json')
+        (out/'history.tmp.json').write_text(fp_json(history));publish_file(out/'history.tmp.json',out/'history.json')
     def save_vtu(step):
         from vtu_output import write_vtu
         fields=units.output(x[:3*n].reshape(3,n).T,x[3*n:],k,tau,nut)
@@ -220,7 +221,7 @@ def run(cfg):
     def publish_history():
         tmp=out/'history.tmp.json'
         tmp.write_text(fp_json(history))
-        tmp.replace(out/'history.json')
+        publish_file(tmp,out/'history.json')
     if cfg.get('vtu_every',0)>0 and not cfg.get('restart_checkpoint'):save_vtu(0)
     for step in range(1,steps+1):
         if step==3 and native.perf5_mode==2:native.perf5_fields_init(x,k,tau,nut,wf,turb,wa,windex,wden,inlet)
@@ -342,7 +343,7 @@ def run(cfg):
         if (not fixed or cfg.get('fixed_run_outputs',False)) and cfg.get('checkpoint_every',0)>0 and step%cfg['checkpoint_every']==0:
             save_checkpoint(step)
             print('SAVED_FOR_POST',step,flush=True)
-    native.host_sample("pre_output");loop_seconds=time.perf_counter()-loopstart;d=dict(backend=cfg['backend'],mode=mode,tets=ne,nodes=n,steps=step,converged=converged,fixed_iterations=fixed,total_simple=sum(r['simple_iterations'] for r in history),total_pcg=sum(r['pcg'] for r in history),inner_misses=sum(r['simple_miss'] for r in history),pressure_misses=sum(r['pressure_misses'] for r in history),scalar_misses=sum(r['scalar_misses'] for r in history),negative_candidates=sum(r['negative_k']+r['negative_tau'] for r in history),amg_levels=native.pmis_levels if native.pmis_active else [a.shape[0] for a in native.amg.A],amg_backend=cfg.get("amg_backend","legacy"),amg_smoother=cfg.get("amg_smoother","legacy"),pmis_retained_bytes=native.pmis_retained,pmis_complexity=native.pmis_complexity,final_mom_rtol=row.get('nonlinear_mom'),final_cont_rtol=row.get('nonlinear_cont'),mesh_seconds=mesh_seconds,wall_distance_seconds=distance_seconds,pattern_seconds=pattern_seconds,loop_seconds=loop_seconds,initial_nut_seconds=initial_nut_seconds,seconds=time.perf_counter()-start,timing=native.stats,cycle_timings=cycle_timings,optimized_quadrature=optimized,amg_refresh=native.amg_refresh,peak_native_buffer_bytes=native.peak,retained_flow_bytes=native.retained_flow,compact_segregated=compact,persistent_flow=native.persistent,fast_interior=native.fast_interior,compact_walls=native.advanced,phase_peak_bytes=native.phase_peak,host_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,**wall_info,**(last_diag if full else {}))
+    native.host_sample("pre_output");loop_seconds=time.perf_counter()-loopstart;d=dict(backend=cfg['backend'],mode=mode,tets=ne,nodes=n,steps=step,converged=converged,fixed_iterations=fixed,total_simple=sum(r['simple_iterations'] for r in history),total_pcg=sum(r['pcg'] for r in history),inner_misses=sum(r['simple_miss'] for r in history),pressure_misses=sum(r['pressure_misses'] for r in history),scalar_misses=sum(r['scalar_misses'] for r in history),negative_candidates=sum(r['negative_k']+r['negative_tau'] for r in history),amg_levels=native.pmis_levels if native.pmis_active else [a.shape[0] for a in native.amg.A],amg_backend=cfg.get("amg_backend","legacy"),amg_smoother=cfg.get("amg_smoother","legacy"),pmis_retained_bytes=native.pmis_retained,pmis_complexity=native.pmis_complexity,final_mom_rtol=row.get('nonlinear_mom'),final_cont_rtol=row.get('nonlinear_cont'),mesh_seconds=mesh_seconds,wall_distance_seconds=distance_seconds,pattern_seconds=pattern_seconds,loop_seconds=loop_seconds,initial_nut_seconds=initial_nut_seconds,seconds=time.perf_counter()-start,timing=native.stats,cycle_timings=cycle_timings,optimized_quadrature=optimized,amg_refresh=native.amg_refresh,peak_native_buffer_bytes=native.peak,retained_flow_bytes=native.retained_flow,compact_segregated=compact,persistent_flow=native.persistent,fast_interior=native.fast_interior,compact_walls=native.advanced,phase_peak_bytes=native.phase_peak,host_peak_rss_kib=sample()['hwm_bytes']//1024,**wall_info,**(last_diag if full else {}))
     d.update(source_iteration=source_iteration,bf3_lowrank=cfg.get('bf3_lowrank',False),g4d1=cfg.get("g4d1",False),audit_g4d1=cfg.get("audit_g4d1",False),scalar_rtol=cfg["scalar_rtol"],scalar_maxiter=cfg["scalar_maxiter"],g4c2=cfg.get("g4c2",False),g4c_schur=cfg.get("g4c_schur",False),audit_g4c=cfg.get("audit_g4c",False),g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),nodal_block_backend=cfg.get('nodal_block_backend','host'),audit_nodal_blocks=cfg.get('audit_nodal_blocks',False),host_threads_actual=native.host_ops.actual if native.host_ops else 0,host_lean=host_lean,host_setup_samples=host_setup,host_phase_samples=native.host_samples)
     d.update(perf3_cache_mode=native.perf3_mode,perf3_cache_bytes=native.perf3_bytes,perf3_cache_setup_seconds=native.perf3_setup,perf3_frozen_audit=native.perf3_audit,perf3_audit_seconds=native.perf3_audit_seconds)
     d.update(perf4_mode=native.perf4_mode,perf4_audit=native.perf4_audit,perf4_flow_setup_seconds=native.perf4_flow_setup,perf4_scalar_audit_seconds=native.perf4_scalar_audit_seconds,perf4_rans_retained_bytes=int(native.lib.rans_live_bytes()),perf4_simple_retained_bytes=max(0,int(native.sol.simple_perf4_bytes())-(4*n if native.pmis_retained else 0)))

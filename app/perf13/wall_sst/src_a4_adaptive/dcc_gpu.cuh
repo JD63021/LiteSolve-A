@@ -1,3 +1,10 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 #pragma once
 #ifdef __CUDACC__
 namespace tet {
@@ -10,7 +17,7 @@ template<class T> inline const T* dcc_copy(const T* src,size_t count){
  T* ptr=nullptr;::ck(cudaMalloc((void**)&ptr,count*sizeof(T)));
  ::ck(cudaMemcpy(ptr,src,count*sizeof(T),cudaMemcpyHostToDevice));return ptr;
 }
-extern "C" int rans_dcc_install(int ne,int nw,int npair,int nn,const int*slot,const float*L,const int*pairs,const int*nodes,const float*P,float eta,char*msg,int cap){
+extern "C" LITE_EXPORT int rans_dcc_install(int ne,int nw,int npair,int nn,const int*slot,const float*L,const int*pairs,const int*nodes,const float*P,float eta,char*msg,int cap){
  try{
    if(dcc_ne||ne<1||nw<1||npair<1||nn<0||!(eta>0))throw std::runtime_error("Invalid or duplicate DCC plan");
    DccPlan plan{dcc_copy(slot,ne),dcc_copy(L,36ull*nw),dcc_copy(pairs,2ull*npair),dcc_copy(nodes,nn),dcc_copy(P,9ull*nn),eta};

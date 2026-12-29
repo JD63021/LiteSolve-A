@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One GUI child process prepares the mesh and launches the MPI ranks."""
 import argparse
-import fcntl
+from lite_runtime import WINDOWS, build_lock, mpi_executable, run_build
 import json
 import math
 import os
@@ -18,8 +18,10 @@ LIB = HERE / "build/cpu_mpi"
 
 def ensure_worker():
     LIB.mkdir(parents=True,exist_ok=True)
-    with (LIB / ".build.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with build_lock(LIB / ".build.lock"):
+        if WINDOWS:
+            run_build("cpu")
+            return
         targets = [LIB / "nodals_mpi", LIB / "libdistance.so"]
         latest = max(f.stat().st_mtime_ns for d in ("mpi","src") for f in (HERE/d).iterdir()
                      if f.suffix in (".hpp",".cpp",".inc",".sh"))
@@ -66,10 +68,14 @@ def main():
     p.add_argument("--cores",required=True,type=int)
     a=p.parse_args()
     cfg=load_case(a.case,a.cores)
-    executable=shutil.which(os.environ.get("MPIEXEC","mpiexec"))
+    executable=mpi_executable()
     if not executable:
+        if WINDOWS: raise RuntimeError("Microsoft MPI launcher missing. Close LiteSolve-A and run Repair-CPU.cmd in the app folder.")
         raise RuntimeError("MPI launcher missing. Install openmpi-bin and libopenmpi-dev.")
-    if "MPIEXEC_FLAGS" not in os.environ:
+    if WINDOWS:
+        os.environ["MPIEXEC"]=executable
+        os.environ.setdefault("MPIEXEC_FLAGS","")
+    elif "MPIEXEC_FLAGS" not in os.environ:
         version=subprocess.run([executable,"--version"],stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT,text=True,timeout=10).stdout.lower()
         if "open mpi" in version or "openrte" in version or "open-mpi" in executable:

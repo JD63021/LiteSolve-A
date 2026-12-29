@@ -141,6 +141,9 @@ def configure(base,s,bcs,mesh,output):
                  resident_linear='fgmres' if mode=='resident_coupled' else 'simple')
         if mode=='perf13_simple':
             c.update(perf11_fp32=True,wall_quadrature='duffy_27_36',stabilization_metric='legacy')
+        elif s.get('bundled_rans'):
+            c.update(perf11_fp32=False,field_precision='float64',wall_quadrature='symmetric_degree6',
+                     stabilization_metric='invariant',stabilization_model='bazilevs')
     else:
         c.pop('resident_engine',None);c.pop('resident_linear',None)
     return c

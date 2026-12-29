@@ -72,7 +72,7 @@ class AhmedWorkspace(BenchmarkBase):
         if self.source.currentData()=='import':
             return dict(super().source_req(),ahmed_archive=True)
         root=Path(self.solver_root.text()).expanduser().resolve()
-        if self.mode.currentData()!='mpi_simple' and not (root/'run_unified.py').is_file():raise ValueError('Select the installed NodalS solver directory')
+        if self.mode.currentData()!='mpi_simple' and not getattr(self,'bundled_rans',False) and not (root/'run_unified.py').is_file():raise ValueError('Select the installed NodalS solver directory')
         return dict(source='ahmed25',solver_root=str(root),cap=integer(self.cap.text(),'Cell cap',1,10000000))
 
     def scan_complete(self):
@@ -169,6 +169,8 @@ class AhmedWorkspace(BenchmarkBase):
         return d
 
     def solver_command(self,cfg):
+        if getattr(self,'bundled_rans',False):
+            return super().solver_command(cfg)
         # A GUI-only upgrade can use the existing engine with the packaged
         # slip-aware validator. Fresh installs have the same adapter in root.
         adapter=ROOT.parent/'installers/resident/resident/run_resident.py'
@@ -183,7 +185,7 @@ class AhmedWorkspace(BenchmarkBase):
         self.button(row,'Live drag & lift',lambda:self.watch(self.run_dir))
         self.button(row,'Compare saved Ahmed run…',self.attach_running)
         row.addStretch(1)
-        self.pages.widget(5).layout().insertLayout(2,row)
+        self.run_layout.insertLayout(2,row)
 
 
 class AhmedPanel(QScrollArea):

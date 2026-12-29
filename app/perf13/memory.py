@@ -22,9 +22,10 @@ def collect(lines, pid, stats):
 
 
 @contextmanager
-def sample_gpu(uuid, pid, folder, log):
+def sample_gpu(uuid, pid, folder, log, engine='PERF13'):
     stats = dict(gpu_uuid=uuid, worker_pid=pid, interval_ms=200, samples=0, sampled_peak_MiB=None)
-    cmd = ['nvidia-smi','-i',uuid,'--query-compute-apps=pid,used_gpu_memory',
+    from lite_runtime import nvidia_smi
+    cmd = [nvidia_smi() or 'nvidia-smi','-i',uuid,'--query-compute-apps=pid,used_gpu_memory',
            '--format=csv,noheader,nounits','-lms',str(stats['interval_ms'])]
     if shutil.which('stdbuf'):
         cmd = ['stdbuf','-oL',*cmd]
@@ -48,7 +49,7 @@ def sample_gpu(uuid, pid, folder, log):
             reader.join()
             sampler.stdout.close()
         peak = stats['sampled_peak_MiB']
-        report = 'PERF13 sampled worker VRAM peak ' + (f'{peak} MiB' if peak is not None else 'unavailable')
+        report = f'{engine} sampled worker VRAM peak ' + (f'{peak} MiB' if peak is not None else 'unavailable')
         print(report,flush=True)
         log.write(report+'\n')
         (folder/'memory.json').write_text(json.dumps(stats,indent=2)+'\n')

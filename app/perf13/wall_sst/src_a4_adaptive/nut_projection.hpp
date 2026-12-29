@@ -53,11 +53,11 @@ RD void nut_element(NutRequest r,int e){
   float a11=sqrtf(K)/(.09f*om*dist),a12=500*r.p.nu/(d2*om);
   float a2=fminf(fmaxf(2*a11,a12),10.f),F2=tanhf(a2*a2);
   float nt=.31f*K/fmaxf(.31f*om,S*F2);
-  if(!std::isfinite(nt)||nt<0){fail(r.err);return;}
+  if(!::lite_math::finite_value(nt)||nt<0){fail(r.err);return;}
   for(int j=0;j<4;j++)num[j]+=wt*N[j]*nt;
  }
  for(int j=0;j<4;j++){
-  if(!std::isfinite(num[j])){fail(r.err);return;}
+  if(!::lite_math::finite_value(num[j])){fail(r.err);return;}
   add(r.num+c.node[j],num[j]);
   // Both existing quadrature rules integrate N_j exactly. Only first call
   // requests the denominator; mesh, quadrature and BF3 mask are fixed per Native.
@@ -93,11 +93,11 @@ RD void nut10(NutRequest r,int e){
   float a11=sqrtf(K)/(.09f*om*dist),a12=500*float(r.p.nu)/(d2*om);
   float a2=fminf(fmaxf(2*a11,a12),10.f),F2=tanhf(a2*a2);
   float nt=.31f*K/fmaxf(.31f*om,S*F2);
-  if(!std::isfinite(nt)||nt<0){fail(r.err);return;}
+  if(!::lite_math::finite_value(nt)||nt<0){fail(r.err);return;}
   for(int j=0;j<4;j++)num[j]+=wt*N[j]*nt;
  }
  for(int j=0;j<4;j++){
-  if(!std::isfinite(num[j])){fail(r.err);return;}
+  if(!::lite_math::finite_value(num[j])){fail(r.err);return;}
   add(r.num+c.node[j],num[j]);
   // Both existing quadrature rules integrate N_j exactly. Only first call
   // requests the denominator; mesh, quadrature and BF3 mask are fixed per Native.

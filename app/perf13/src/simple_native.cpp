@@ -1,11 +1,18 @@
+#ifndef LITE_EXPORT
+#ifdef _WIN32
+#define LITE_EXPORT __declspec(dllexport)
+#else
+#define LITE_EXPORT
+#endif
+#endif
 #include <cstdlib>
 #include <cstring>
 #ifdef SMP_PMIS
 #include "pmis_adapter.hpp"
 #endif
 #include "simple_native.hpp"
-extern "C" int simple_solve(const smp::Desc*m,const smp::LevelDesc*l,int nl,const int*off,int nc,const int*ids,const float*diag,const float*inv,const float*f,const float*g,float*u,float*p,smp::Params par,smp::Result*out,int*done,char*msg,int cap){try{smp::solve(m,l,nl,off,nc,ids,diag,inv,f,g,u,p,par,out,done);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int simple_is_cuda(){
+extern "C" LITE_EXPORT int simple_solve(const smp::Desc*m,const smp::LevelDesc*l,int nl,const int*off,int nc,const int*ids,const float*diag,const float*inv,const float*f,const float*g,float*u,float*p,smp::Params par,smp::Result*out,int*done,char*msg,int cap){try{smp::solve(m,l,nl,off,nc,ids,diag,inv,f,g,u,p,par,out,done);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int simple_is_cuda(){
 #ifdef __CUDACC__
 return 1;
 #else
@@ -13,60 +20,60 @@ return 0;
 #endif
 }
 
-extern "C" void simple_profile(float*out){out[0]=smp::setup_seconds;out[1]=smp::solve_seconds;out[2]=float(smp::peak_bytes);}
+extern "C" LITE_EXPORT void simple_profile(float*out){out[0]=smp::setup_seconds;out[1]=smp::solve_seconds;out[2]=float(smp::peak_bytes);}
 
 #include "block_schur.hpp"
-extern "C" int simple_block_schur(smp::Desc b,const float*xyz,const float*h,int nf,smp::Desc c,const int*er,float*out,char*msg,int cap){try{smp::block_schur(b,xyz,h,nf,c,er,out);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" float simple_schur_peak(){return smp::schur_peak;}
+extern "C" LITE_EXPORT int simple_block_schur(smp::Desc b,const float*xyz,const float*h,int nf,smp::Desc c,const int*er,float*out,char*msg,int cap){try{smp::block_schur(b,xyz,h,nf,c,er,out);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT float simple_schur_peak(){return smp::schur_peak;}
 
-extern "C" int simple_pmis_available(){
+extern "C" LITE_EXPORT int simple_pmis_available(){
 #ifdef SMP_PMIS
 return 1;
 #else
 return 0;
 #endif
 }
-extern "C" void simple_pmis_config(int smoother,float theta,int pmax,int terminal,float omega,int sweeps,int interval,int fine){
+extern "C" LITE_EXPORT void simple_pmis_config(int smoother,float theta,int pmax,int terminal,float omega,int sweeps,int interval,int fine){
 #ifdef SMP_PMIS
 smp::pmis_smoother=smoother;smp::pmis_theta=theta;smp::pmis_pmax=pmax;smp::pmis_terminal=terminal;smp::pmis_omega=omega;smp::pmis_sweeps=sweeps;smp::pmis_interval=interval;smp::pmis_refresh_fine=fine;
 #endif
 }
-extern "C" int simple_pmis_profile(float*out,int*levels,int cap){
+extern "C" LITE_EXPORT int simple_pmis_profile(float*out,int*levels,int cap){
 #ifdef SMP_PMIS
 out[0]=smp::pmis_build_s;out[1]=smp::pmis_refresh_s;out[2]=float(smp::pmis_bytes());if(!smp::pmis_session)return 0;int n=std::min(cap,(int)smp::pmis_session->level_sizes.size());std::copy_n(smp::pmis_session->level_sizes.begin(),n,levels);return n;
 #else
 out[0]=out[1]=out[2]=0;return 0;
 #endif
 }
-extern "C" void simple_pmis_reset(){
+extern "C" LITE_EXPORT void simple_pmis_reset(){
 #ifdef SMP_PMIS
 smp::pmis_session.reset();
 #endif
 }
-extern "C" void simple_pmis_complexity(float*out){out[0]=out[1]=0;
+extern "C" LITE_EXPORT void simple_pmis_complexity(float*out){out[0]=out[1]=0;
 #ifdef SMP_PMIS
 if(smp::pmis_session){auto&m=*smp::pmis_session->mg;float nz=m.fine.val.n,n=m.fine.n;out[0]=nz;out[1]=n;for(auto&l:m.L){out[0]+=l->val.n;out[1]+=l->n;}out[0]/=nz;out[1]/=n;}
 #endif
 }
 
 #include "nodal_blocks.hpp"
-extern "C" int simple_nodal_inverse(int n,const float* h,float* out,float* stats,char* msg,int cap){try{smp::nodal_inverse_bridge(n,h,out,stats);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int simple_nodal_inverse(int n,const float* h,float* out,float* stats,char* msg,int cap){try{smp::nodal_inverse_bridge(n,h,out,stats);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
 #include "g4b_ops.hpp"
-extern "C" int simple_g4b_reduce(smp::Desc a,int nr,const int*rows,const int*map,const int*rp,const float*bc,float*out,float*action,float*stats,char*msg,int cap){try{g4b::reduce_bridge(a,nr,rows,map,rp,bc,out,action,stats);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int simple_g4b_reduce(smp::Desc a,int nr,const int*rows,const int*map,const int*rp,const float*bc,float*out,float*action,float*stats,char*msg,int cap){try{g4b::reduce_bridge(a,nr,rows,map,rp,bc,out,action,stats);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
 #include "g4c_schur.hpp"
-extern "C" int simple_g4c_solve(const smp::Desc*m,const smp::LevelDesc*l,int nl,const int*off,int nc,const int*ids,const float*diag,const float*H,const float*f,const float*g,float*u,float*p,smp::Params par,smp::Result*out,int*done,const float*refS,const float*refInv,const int*cs,int ncs,const int*er,char*msg,int cap){try{smp::SchurInput in{H,refS,refInv,cs,ncs,er,smp::g4c_prepare};smp::solve(m,l,nl,off,nc,ids,diag,nullptr,f,g,u,p,par,out,done,&in);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" void simple_g4c_profile(float*out){std::copy_n(smp::g4c_profile,8,out);}
+extern "C" LITE_EXPORT int simple_g4c_solve(const smp::Desc*m,const smp::LevelDesc*l,int nl,const int*off,int nc,const int*ids,const float*diag,const float*H,const float*f,const float*g,float*u,float*p,smp::Params par,smp::Result*out,int*done,const float*refS,const float*refInv,const int*cs,int ncs,const int*er,char*msg,int cap){try{smp::SchurInput in{H,refS,refInv,cs,ncs,er,smp::g4c_prepare};smp::solve(m,l,nl,off,nc,ids,diag,nullptr,f,g,u,p,par,out,done,&in);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT void simple_g4c_profile(float*out){std::copy_n(smp::g4c_profile,8,out);}
 
-extern "C" int simple_g4c2_solve(const smp::Desc*m,const smp::LevelDesc*l,int nl,const int*off,int nc,const int*ids,const float*diag,const float*H,const float*f,const float*g,float*u,float*p,smp::Params par,smp::Result*out,int*done,const float*refS,const float*refInv,const int*cs,int ncs,const int*er,const smp::DeviceFlow*dev,char*msg,int cap){try{if(!dev||dev->nv!=m[0].n||dev->np!=m[4].n||dev->az!=m[0].nnz||dev->dz!=m[2].nnz||dev->gz!=m[3].nnz||dev->cz!=m[4].nnz)throw std::runtime_error("G4C2 missing or mismatched device handoff");
+extern "C" LITE_EXPORT int simple_g4c2_solve(const smp::Desc*m,const smp::LevelDesc*l,int nl,const int*off,int nc,const int*ids,const float*diag,const float*H,const float*f,const float*g,float*u,float*p,smp::Params par,smp::Result*out,int*done,const float*refS,const float*refInv,const int*cs,int ncs,const int*er,const smp::DeviceFlow*dev,char*msg,int cap){try{if(!dev||dev->nv!=m[0].n||dev->np!=m[4].n||dev->az!=m[0].nnz||dev->dz!=m[2].nnz||dev->gz!=m[3].nnz||dev->cz!=m[4].nnz)throw std::runtime_error("G4C2 missing or mismatched device handoff");
 #ifdef __CUDACC__
 int device;ck(cudaGetDevice(&device));if(device!=dev->device)throw std::runtime_error("G4C2 device changed during handoff");
 #endif
 smp::SchurInput in{nullptr,refS,refInv,cs,ncs,er,smp::g4c_prepare};smp::solve(m,l,nl,off,nc,ids,diag,nullptr,f,g,u,p,par,out,done,&in,dev);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
 
-extern "C" int simple_perf4_config(int enabled){smp::perf4_simple_space.reset();smp::perf4_simple_enabled=bool(enabled);return 0;}
-extern "C" float simple_perf4_bytes(){return float(smp::live_bytes);}
+extern "C" LITE_EXPORT int simple_perf4_config(int enabled){smp::perf4_simple_space.reset();smp::perf4_simple_enabled=bool(enabled);return 0;}
+extern "C" LITE_EXPORT float simple_perf4_bytes(){return float(smp::live_bytes);}
 
 
 #include "perf5_abi.hpp"
@@ -248,7 +255,7 @@ inline float p5_relax(const P5Flow&v,float alpha){p5_check(v);if(!v.p)throw std:
 #undef P5LOOP
 #undef P5RUN
 }
-extern "C" int simple_perf5_audit(const P5Flow*v,const smp::Desc*m,const int*off,int colors,const int*ids,const float*diag,const float*inv,const float*f,const float*g,const float*u,const float*p,int full,const int*uf,const int*fm,const float*bc,const int*cs,int nc,const int*er,float*norms,float*errors,char*msg,int cap){try{
+extern "C" LITE_EXPORT int simple_perf5_audit(const P5Flow*v,const smp::Desc*m,const int*off,int colors,const int*ids,const float*diag,const float*inv,const float*f,const float*g,const float*u,const float*p,int full,const int*uf,const int*fm,const float*bc,const int*cs,int nc,const int*er,float*norms,float*errors,char*msg,int cap){try{
  if(!v||!m||!off||colors<=0||off[colors]!=m[0].n/3)throw std::runtime_error("PERF5 invalid audit args");
  if(!smp::perf4_simple_space)smp::perf4_simple_space=std::make_unique<smp::Perf4SimpleSpace>(m,ids,diag,inv,f,g,u,p);
  if(!smp::p5plan){smp::p5plan=std::make_unique<smp::P5Plan>(m,full,uf,fm,bc,cs,nc,er,smp::p5_nodal_slots(m[0]));smp::p5plan->opt.init(*v,m,uf,fm,bc);}
@@ -256,19 +263,19 @@ extern "C" int simple_perf5_audit(const P5Flow*v,const smp::Desc*m,const int*off
  smp::Buf<float>*b[11]={&w.A.v,&w.D.v,&w.G.v,&w.C.v,&w.S.v,&w.di,&w.iv,&w.F,&w.H,&w.U,&w.P};const float*r[11]={m[0].v,m[2].v,m[3].v,m[4].v,m[6].v,diag,inv,f,g,u,p};
  for(int i=0;i<11;i++){errors[i]=smp::p5_compare(*b[i],r[i]);if(!std::isfinite(errors[i])||errors[i]>5e-5f)throw std::runtime_error("PERF5 frozen handoff audit failed index "+std::to_string(i)+" rel "+std::to_string(errors[i]));}return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int simple_perf5_prepare(const P5Flow*v,const float*p,float*norms,float*stats,char*msg,int cap){try{if(!v)throw std::runtime_error("PERF5 missing view");smp::p5_prepare(*v,p,norms,stats);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" int simple_perf5_solve(const P5Flow*v,const smp::Desc*m,const int*off,int colors,const int*ids,float*u,float*p,smp::Params par,smp::Result*out,int*done,int resident,float alpha,float*change,float*traffic,char*msg,int cap){try{
+extern "C" LITE_EXPORT int simple_perf5_prepare(const P5Flow*v,const float*p,float*norms,float*stats,char*msg,int cap){try{if(!v)throw std::runtime_error("PERF5 missing view");smp::p5_prepare(*v,p,norms,stats);return 0;}catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
+extern "C" LITE_EXPORT int simple_perf5_solve(const P5Flow*v,const smp::Desc*m,const int*off,int colors,const int*ids,float*u,float*p,smp::Params par,smp::Result*out,int*done,int resident,float alpha,float*change,float*traffic,char*msg,int cap){try{
  if(!v||!m||!smp::p5plan||!smp::perf4_simple_space)throw std::runtime_error("PERF5 missing prepared system");smp::perf5_prepared=true;smp::perf5_skip_readback=bool(resident);
  try{smp::solve_perf4(m,nullptr,0,off,colors,ids,nullptr,nullptr,nullptr,nullptr,u,p,par,out,done);}catch(...){smp::perf5_prepared=false;smp::perf5_skip_readback=false;throw;}
  smp::perf5_prepared=false;smp::perf5_skip_readback=false;traffic[0]=smp::g4c_profile[4];traffic[1]=smp::g4c_profile[6];*change=resident?smp::p5_relax(*v,alpha):0.f;return 0;
 }catch(const std::exception&e){snprintf(msg,cap,"%s",e.what());return 1;}}
-extern "C" void simple_perf5_reset(){smp::p5plan.reset();}
+extern "C" LITE_EXPORT void simple_perf5_reset(){smp::p5plan.reset();}
 
 
-extern "C" int simple_perf6_config(int cap,char*msg,int size){
+extern "C" LITE_EXPORT int simple_perf6_config(int cap,char*msg,int size){
  try{smp::p6trace.configure(cap);return 0;}
  catch(const std::exception&e){snprintf(msg,size,"%s",e.what());return 1;}}
-extern "C" int simple_perf6_read(float*out,int len,char*msg,int size){
+extern "C" LITE_EXPORT int simple_perf6_read(float*out,int len,char*msg,int size){
  try{smp::p6trace.collect(out,len);return 0;}
  catch(const std::exception&e){snprintf(msg,size,"%s",e.what());return 1;}}
 

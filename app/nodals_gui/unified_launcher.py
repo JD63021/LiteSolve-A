@@ -4,8 +4,37 @@ from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout,QHBoxLayout,QScro
 from .readability import apply_font
 
 class ModeWorkspace(QWidget):
+    windows_native=False
     def __init__(self,parent=None):
-        super().__init__(parent);self.settings=QSettings('MathBridge','LiteSolve-A-Unified');self.workspaces={};v=QVBoxLayout(self);row=QHBoxLayout();v.addLayout(row);self.home_btn=QPushButton('← Workflow selection');self.home_btn.clicked.connect(self.home);row.addWidget(self.home_btn);row.addStretch();row.addWidget(QLabel('Text size [pt]'));self.size=QComboBox();self.size.addItems(['13','15','17','19','21','23','25']);self.size.setCurrentText(str(self.settings.value('ui_font_pt',17)));row.addWidget(self.size);self.stack=QStackedWidget();v.addWidget(self.stack,1)
+        super().__init__(parent)
+        self.settings=QSettings('MathBridge','LiteSolve-A-Unified')
+        self.workspaces={}
+        v=QVBoxLayout(self)
+        row=QHBoxLayout()
+        v.addLayout(row)
+        self.home_btn=QPushButton('← Workflow selection')
+        self.home_btn.clicked.connect(self.home)
+        row.addWidget(self.home_btn)
+        if self.windows_native:
+            from .windows_workspace import StatusLine
+            self.benchmark_title=StatusLine()
+            self.benchmark_title.setProperty('font_scale',1.08)
+            row.addWidget(self.benchmark_title,1)
+            v.setContentsMargins(8,6,8,6)
+        else:
+            row.addStretch()
+        row.addWidget(QLabel('Text size [pt]'))
+        self.size=QComboBox()
+        # Use a new setting so an old forced minimum or default does not stick.
+        self.font_key='windows_ui_font_pt' if self.windows_native else 'ui_font_pt'
+        self.default_pt=10 if self.windows_native else 17
+        choices=range(8,26) if self.windows_native else range(13,26,2)
+        self.size.addItems([str(i) for i in choices])
+        saved=str(self.settings.value(self.font_key,self.default_pt))
+        self.size.setCurrentText(saved if self.size.findText(saved)>=0 else str(self.default_pt))
+        row.addWidget(self.size)
+        self.stack=QStackedWidget()
+        v.addWidget(self.stack,1)
         panel=QWidget();scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(panel);l=QVBoxLayout(panel);l.setContentsMargins(35,35,35,35);l.addStretch(1);title=QLabel('LiteSolve-A');title.setAlignment(Qt.AlignmentFlag.AlignCenter);title.setProperty('font_scale',2.);l.addWidget(title);sub=QLabel('NodalS-lite  •  Generalized CFD');sub.setAlignment(Qt.AlignmentFlag.AlignCenter);l.addWidget(sub)
         for mode,title,desc in [('guided','Stepwise / Guided','Geometry → physics → boundary groups → mesh → review → solve.'),('expert','Expert','All validated steady and transient solver options in editable tabs.'),('benchmarking','Benchmarking','Choose RANS or laminar flow, generate a mesh and compare the solution with reference data.'),('adaptive','Adaptive','Retained original wall-layer and bulk-refinement workspace. Unified adaptation comes later.')]:
             b=QPushButton(title);b.setMinimumHeight(65);b.setProperty('font_scale',1.15);b.clicked.connect(lambda _,m=mode:self.open_mode(m));l.addWidget(b);w=QLabel(desc);w.setWordWrap(True);w.setAlignment(Qt.AlignmentFlag.AlignCenter);l.addWidget(w);l.addSpacing(12)
@@ -22,13 +51,18 @@ class ModeWorkspace(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
         layout=QVBoxLayout(panel)
-        layout.setContentsMargins(40,30,40,30)
+        if self.windows_native:
+            layout.setContentsMargins(22,12,22,12)
+        else:
+            layout.setContentsMargins(40,30,40,30)
         layout.addStretch()
-        if family:
+        if family and not self.windows_native:
             back=QPushButton('← Benchmarking')
             back.clicked.connect(lambda:self.open_mode('benchmarking'))
             layout.addWidget(back)
         title=QLabel(families[family]['title'] if family else 'Choose a benchmark family')
+        if self.windows_native:
+            title.setText('LiteSolve-A   •   RANS benchmarks')
         title.setProperty('font_scale',1.5)
         layout.addWidget(title)
         if family=='rans':
@@ -40,6 +74,8 @@ class ModeWorkspace(QWidget):
             self.rans_solver.addItem('CPU MPI SIMPLE • index16','mpi_simple')
             self.rans_solver.addItem('GPU PERF13 SIMPLE','perf13_simple')
             self.rans_solver.addItem('GPU PERF10 SIMPLE','resident_simple')
+            if self.windows_native:
+                self.rans_solver.addItem('GPU PERF10 FGMRES + SIMPLE','resident_coupled')
             self.rans_cores=QSpinBox()
             self.rans_cores.setRange(1,physical_cores())
             self.rans_cores.setValue(min(16,self.rans_cores.maximum()))
@@ -54,6 +90,8 @@ class ModeWorkspace(QWidget):
             form.setRowVisible(self.rans_numerics,False)
             self.rans_solver.currentIndexChanged.connect(
                 lambda *_: form.setRowVisible(self.rans_numerics,self.rans_solver.currentData()=='mpi_simple'))
+            if self.windows_native:
+                self.rans_solver.setCurrentIndex(self.rans_solver.findData('mpi_simple'))
             layout.addLayout(form)
             info=QLabel('These settings apply when you open a case. You can adjust them in Physics & solver before preparing the case.')
             info.setWordWrap(True)
@@ -61,20 +99,21 @@ class ModeWorkspace(QWidget):
             layout.addSpacing(16)
         for key,item in items.items():
             button=QPushButton(item['title'])
-            button.setMinimumHeight(64)
+            button.setMinimumHeight(34 if self.windows_native else 64)
             button.clicked.connect(lambda _,k=key:self.open_mode(('benchmark/' if family else 'family/')+k))
             layout.addWidget(button)
             info=QLabel(item['description'])
             info.setWordWrap(True)
             layout.addWidget(info)
-            layout.addSpacing(24)
+            layout.addSpacing(8 if self.windows_native else 24)
         layout.addStretch()
         return scroll
 
     def change_size(self,text):
         try:size=int(text)
-        except ValueError:size=17
-        self.settings.setValue('ui_font_pt',size);apply_font(QApplication.instance(),self,size)
+        except ValueError:size=self.default_pt
+        self.settings.setValue(self.font_key,size)
+        apply_font(QApplication.instance(),self,size)
     def busy(self):return any(w.busy() for w in self.workspaces.values() if hasattr(w,'busy'))
     def home(self):
         if self.busy():QMessageBox.information(self,'Job active','Stop or finish the current job before switching workflows.');return
@@ -113,6 +152,9 @@ class ModeWorkspace(QWidget):
                 else:
                     from .unified_gui import UnifiedWorkspace
                     w=UnifiedWorkspace(self,expert=mode=='expert')
+                if self.windows_native and hasattr(w,'mpi_cores'):
+                    from .windows_workspace import configure_window
+                    configure_window(w)
                 self.workspaces[mode]=w;self.stack.addWidget(w)
             w=self.workspaces[mode]
             if hasattr(w,'mpi_cores') and hasattr(self,'rans_solver'):

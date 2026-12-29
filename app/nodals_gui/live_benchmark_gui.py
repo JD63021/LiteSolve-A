@@ -25,8 +25,8 @@ class LiveBenchmark(QDialog):
         self.python=workspace.solver_python.text()
         self.setWindowTitle('Hagen–Poiseuille • pressure and velocity' if self.kind==LAMINAR_ID else '3H slip step • reattachment length' if self.kind==SLIP_ID else 'Vogel–Eaton • reattachment length' if self.kind in STEP_IDS else 'Ahmed body • drag and lift' if self.kind==AHMED_ID else 'Live Choi / Azore CFD' if self.kind==CHOI_ID else 'Live Sudo / Kim comparison' if self.kind==SUDO_ID else 'Live Moody comparison')
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.resize(1320,820)
-        self.box=QVBoxLayout(self)
+        from .readability import dialog_layout
+        self.box=dialog_layout(self,1320,820)
         top=QHBoxLayout()
         self.box.addLayout(top)
         self.follow=QCheckBox('Follow new checkpoints')
