@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Benchmark registry and exact P1 pressure section integration for the 50D pipe.
+"""Benchmark registry and exact P1 pressure section integration for the pipe benchmarks.
 No solver assembly or GUI dependencies. All lengths SI, pressure coefficients p/rho.
 """
 import argparse,csv,json,math,os
@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from .unified_core import read,write,positive
 
+from . import vmfl003 as vm
 from .unified_sudo import SUDO_ID
 from .unified_choi import CHOI_ID
 from .unified_ahmed import AHMED_ID
@@ -17,13 +18,18 @@ from .pipe_mms import ID as MMS_ID
 PIPE_ID='smooth_pipe_50D'
 BENCHMARKS={PIPE_ID:dict(title='Turbulent smooth circular pipe (50D)',length_D=50.,windows_D=((1.,8.),(10.,18.),(20.,28.),(30.,38.),(40.,48.)))}
 BENCHMARKS[PIPE_ID]['description']='Compare pressure losses over five sections with smooth-pipe Colebrook predictions.'
+VMFL_ID=vm.ID
+BENCHMARKS[VMFL_ID]=dict(title='VMFL003 • Turbulent pipe (500D)',length_D=vm.LENGTH_D,
+    description='50 m/s plug inlet on a graded O-grid. Compare the full pressure drop and ten 50D sections with Moody.')
 BENCHMARKS[SUDO_ID]=dict(title='Sudo 90° circular bend',description='Compare secondary-flow decay and downstream velocity profiles with Sudo and Kim et al.')
 BENCHMARKS[CHOI_ID]=dict(title='Choi 180° square U-bend',description='Developed square-duct inlet and five midplane velocity profiles compared with Choi and Azore CFD.')
 BENCHMARKS[AHMED_ID]=dict(title='Ahmed body • 25° rear slant',description='Full wind tunnel with a ground gap and wake refinement. Compare drag and lift with Meile et al.')
 BENCHMARKS[STEP_ID]=dict(title='Vogel–Eaton backward-facing step',description='Compare reattachment length and signed floor shear on a full-width step with physical sidewalls.')
 BENCHMARKS[SLIP_ID]=dict(title='Backward-facing step • 3H slip sides (quasi-2D)',description='Use a narrow Vogel–Eaton channel with two slip planes. Compare reattachment errors against 6.667H on mirrored or Gmsh tetrahedra.')
 LAMINAR_ID='laminar_pipe_50D'
-RANS_BENCHMARKS=BENCHMARKS
+MPI_BENCHMARKS=tuple(key for key in BENCHMARKS if key!=VMFL_ID)
+RANS_BENCHMARKS=BENCHMARKS.copy()
+RANS_BENCHMARKS['enayet_vmfl030']=dict(title='Enayet 90° bend • VMFL030',description='Control wall height and radial layers or use Gmsh 5 with a Delaunay core. Compare speed at 75° with Enayet and Fluent.')
 LAMINAR_BENCHMARKS={
     LAMINAR_ID:dict(title='Circular pipe • Hagen–Poiseuille',description='Change Reynolds number and mesh resolution. Compare pressure loss over five sections and the axial velocity profile.'),
     MMS_ID:dict(title='Hagen–Poiseuille • MMS convergence',description='Refine a short pipe automatically. Compare velocity and shifted pressure L² errors and measure their convergence orders.'),
@@ -35,6 +41,9 @@ def spec(D):
     D=positive(D,'Pipe diameter');return dict(id=PIPE_ID,diameter_m=D,length_m=50*D,length_D=50.,axis=[0.,0.,1.],origin_m=[0.,0.,0.],windows_D=[list(w) for w in BENCHMARKS[PIPE_ID]['windows_D']],reference='smooth Colebrook, Darcy')
 
 def check_spec(b):
+    if isinstance(b,dict) and b.get('id')==vm.ID:
+        if b!=vm.spec():raise ValueError('VMFL003 geometry or reference changed.')
+        return b
     if not isinstance(b,dict) or b.get('id')!=PIPE_ID:raise ValueError('Not a 50D pipe benchmark case')
     expected=spec(b['diameter_m'])
     for k,v in expected.items():
@@ -103,8 +112,8 @@ def validate_pipe(mesh,cfg,b,*,laminar=False):
     D,L=b['diameter_m'],b['length_m'];X=np.asarray(mesh['X'],float);E=np.asarray(mesh['E']);eps=1e-6*D
     if X.ndim!=2 or X.shape[1]!=3 or not np.isfinite(X).all() or E.ndim!=2 or E.shape[1]!=4:raise ValueError('Invalid pipe mesh')
     z=X[:,2];r=np.linalg.norm(X[:,:2],axis=1)
-    if abs(z.min())>eps or abs(z.max()-L)>eps or r.max()>D/2+eps:raise ValueError('Mesh does not match the 50D pipe dimensions')
-    if not laminar and (cfg.get('flow_model')!='rans' or cfg.get('time_scheme','steady')!='steady' or cfg.get('wall_sampling')!='centroid'):raise ValueError('50D benchmark requires steady centroid k-tau RANS')
+    if abs(z.min())>eps or abs(z.max()-L)>eps or r.max()>D/2+eps:raise ValueError('Mesh does not match the benchmark pipe dimensions')
+    if not laminar and (cfg.get('flow_model')!='rans' or cfg.get('time_scheme','steady')!='steady' or cfg.get('wall_sampling')!='centroid'):raise ValueError('Pipe benchmark requires steady centroid k-tau RANS')
     for typ,key,where in [('velocity_inlet','inlet_faces',0.),('pressure_outlet','outlet_faces',L),(wall,'wall_faces',None)]:
         F=np.asarray(mesh[key]);p=X[F]
         if not len(F):raise ValueError('Empty pipe '+key)
@@ -114,6 +123,7 @@ def validate_pipe(mesh,cfg,b,*,laminar=False):
     bc=cfg['boundaries'];ins=[v for v in bc.values() if v['type']=='velocity_inlet'];outs=[v for v in bc.values() if v['type']=='pressure_outlet'];walls=[v for v in bc.values() if v['type']==wall]
     if len(ins)!=1 or len(outs)!=1 or not walls or len(ins)+len(outs)+len(walls)!=len(bc):raise ValueError('Benchmark requires one inlet, one outlet and physical walls (wall grouping is free)')
     U=positive(ins[0]['speed_m_s'],'Inlet speed')
+    if b['id']==vm.ID:vm.check_inputs(cfg,U)
     if not laminar:guidance(D,cfg['nu'],U)
     if float(outs[0].get('pressure_Pa',0.))!=0.:raise ValueError('Use zero outlet traction for this benchmark')
     return b,U
@@ -150,6 +160,9 @@ def attach_case(cfg,mesh,b):
         from .unified_sudo import attach_case as attach_bend
         return attach_bend(cfg,mesh,b)
     b,U=validate_pipe(mesh,cfg,b)
+    if b['id']==vm.ID:
+        vm.apply_plug(mesh)
+        vm.check_plug(mesh,mesh['inlet_velocity'])
     A,Q,area,vel=inlet_flux(mesh,mesh['inlet_velocity'])
     if A<=0 or Q<=0 or abs(Q/A/U-1)>1e-6:raise ValueError('Prepared inlet velocity does not match the specified bulk speed')
     # Consistent triangle mass integral of N_i * (u.n inward), in m^3/s.
@@ -194,7 +207,14 @@ def compute(mesh,cp,cfg,result=None,*,laminar=False):
         g=dict(Re=re,darcy=64/re)
     else:g=guidance(D,nu,Ub)
     ref=g['darcy'];dyn=.5*rho*Ub**2
-    sec=Sections(mesh['X'],mesh['E'],rho*np.asarray(cp['p'],float),D);stations={x:sec.at(x*D) for w in b['windows_D'] for x in w};rows=[]
+    pressure=rho*np.asarray(cp['p'],float)
+    if b['id']==vm.ID:
+        vm.check_plug(mesh,cp['u'])
+        stations=vm.stations(mesh,pressure)
+    else:
+        sec=Sections(mesh['X'],mesh['E'],pressure,D)
+        stations={x:sec.at(x*D) for w in b['windows_D'] for x in w}
+    rows=[]
     Anom=math.pi*D*D/4;warnings=[]
     for q in stations.values():
         if abs(q['area_m2']/Anom-1)>.05:warnings.append(f"Section {q['z_D']:g}D area differs from nominal by >5%; check mesh resolution.")
@@ -209,6 +229,7 @@ def compute(mesh,cp,cfg,result=None,*,laminar=False):
     yp=result.get('yp');yp=float(yp) if yp is not None and math.isfinite(float(yp)) else None
     data=dict(version=1,benchmark=b,converged=converged,checkpoint_step=int(cp['it']),density_kg_m3=rho,nu_m2_s=nu,requested_Ub_m_s=U,measured_Ub_m_s=Ub,inlet_area_m2=A,inlet_flow_m3_s=Q,Re=g['Re'],reference_darcy=ref,reference_gradient_Pa_m=ref*dyn/D,estimated_wall_height=g,reported_centroid_yplus=yp,stations=[stations[k] for k in sorted(stations)],sections=rows,warnings=warnings,pressure_note='Area-weighted cross-section pressure from exact integration of the linear nodal pressure; p converted to Pa using density. Endpoint difference, not regression slope. Smooth fully developed reference; early sections can include entrance development.',reference_note='Darcy friction factor, smooth Colebrook. Re uses measured inlet flux divided by actual meshed inlet area; D is nominal CAD diameter. No outlet 48–50D window.')
 
+    if b['id']==vm.ID:vm.complete_report(data)
     if laminar:
         from .poiseuille import add_profile
         add_profile(data,mesh,cp)
@@ -220,6 +241,7 @@ def report(run):
         d=compute(mesh,cp,cfg,read(run/'result.json') if (run/'result.json').is_file() else {})
     d['run']=str(run)
     write_report(run,d)
+    if d['benchmark']['id']==vm.ID:print(vm.summary(d),flush=True)
     print('MOODY_REPORT',run/'moody_sections.json',flush=True);return d
 
 

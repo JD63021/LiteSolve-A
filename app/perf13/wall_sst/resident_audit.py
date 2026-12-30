@@ -6,7 +6,7 @@ import numpy as np
 # weak-form load of this cap provides a positive scale in the units of b_k.
 FLOOR_FRACTION = 1e-6
 
-def k_load_scale(X, E, k, tau):
+def k_load_scale(X, E, k, tau, tau_floor=1e-8):
     X=np.asarray(X,dtype=np.float64); E=np.asarray(E); k=np.asarray(k,dtype=np.float64); tau=np.asarray(tau,dtype=np.float64)
     n=len(X)
     if E.ndim!=2 or E.shape[1]!=4 or k.shape!=(n,) or tau.shape!=(n,):raise ValueError('Bad frozen audit field shape')
@@ -16,7 +16,7 @@ def k_load_scale(X, E, k, tau):
         el=E[lo:lo+32768];xx=X[el];vol=abs(np.linalg.det(xx[:,1:]-xx[:,:1]))/6.
         if np.any(vol<=0) or not np.isfinite(vol).all():raise ValueError('Invalid frozen audit cell volumes')
         np.add.at(lump,el.ravel(),np.repeat(vol/4.,4))
-    scale=float(np.linalg.norm(lump*(.9*np.maximum(k,1e-12)/np.maximum(tau,1e-8))))
+    scale=float(np.linalg.norm(lump*(.9*np.maximum(k,1e-12)/np.maximum(tau,tau_floor))))
     if not np.isfinite(scale) or scale<=0:raise ValueError('Invalid physical k-production load scale')
     return scale
 

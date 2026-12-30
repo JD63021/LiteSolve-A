@@ -36,7 +36,7 @@ RD void nut_element(NutRequest r,int e){
  for(int q=0;q<nq;q++){
   float N[4],wt;if(light)rule_light(q,N,wt);else rule(q,N,wt);wt*=g.vol;
   float K=0,T=0;for(int j=0;j<4;j++){K+=N[j]*k[j];T+=N[j]*tau[j];}
-  K=fmaxf(K,1e-12f);T=fmaxf(T,1e-8f);float om=1/T;
+  K=fmaxf(K,1e-12f);T=fmaxf(T,min_tau32());float om=1/T;
   float S=S0;
   if(nf){
    float gu[3][3];for(int d=0;d<3;d++)for(int h=0;h<3;h++)gu[d][h]=gu0[d][h];
@@ -87,7 +87,7 @@ RD void nut10(NutRequest r,int e){
  for(int q=0;q<nq;q++){
   float N[4],wt;rule_light10(q,N,wt);wt*=float(g.vol);
   float K=0,T=0;for(int j=0;j<4;j++){K+=N[j]*k[j];T+=N[j]*tau[j];}
-  K=fmaxf(K,1e-12f);T=fmaxf(T,1e-8f);float om=1/T;
+  K=fmaxf(K,1e-12f);T=fmaxf(T,min_tau32());float om=1/T;
   float S=S0;
   float dist=fmaxf(float(r.dist[off+q]),1e-8f),d2=dist*dist;
   float a11=sqrtf(K)/(.09f*om*dist),a12=500*float(r.p.nu)/(d2*om);

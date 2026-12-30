@@ -98,7 +98,10 @@ def run(cfg):
     host_setup["distance"]=sample()
     from a4_adaptive import ensure_native_variant
     ensure_native_variant(cfg["backend"])
-    native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],2 if use_dcc else int(bf)),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"),scalar_execution=cfg.get("scalar_execution","mixed"));native.configure_perf3(cfg);native.configure_perf4(cfg);native.configure_perf5(cfg);windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
+    native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],2 if use_dcc else int(bf)),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"),scalar_execution=cfg.get("scalar_execution","mixed"))
+    from tau_control import configure_floor
+    tau_floor=configure_floor(native,cfg,units.time)
+    native.configure_perf3(cfg);native.configure_perf4(cfg);native.configure_perf5(cfg);windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
     if use_dcc:
         plan=dc.setup(m)
         if not np.array_equal(E,plan.E) or not np.array_equal(mask,plan.mask):raise ValueError('DCC topology mismatch')
@@ -186,12 +189,12 @@ def run(cfg):
     if any(a.dtype != np.float32 for a in (x,k,tau,nut)):raise TypeError("FP32 field setup failed")
 
     history=[];base=None;converged=False;loopstart=time.perf_counter();last_diag=None
-    # M5: inlet-flux reference only for explicitly tagged 50D benchmarks.
+    # Inlet-flux reference only for the two steady turbulent pipe benchmarks.
     # Preserve the original local residuals for all frozen operator audits.
     def benchmark_residual_base(local):
-        if not cfg.get('resident_unified') or cfg.get('benchmark_spec',{}).get('id')!='smooth_pipe_50D':
+        if not cfg.get('resident_unified') or cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','vmfl003_pipe_500D'):
             return local
-        floor=float(cfg['benchmark_continuity_scale'])
+        floor=float(cfg['benchmark_continuity_scale'])/(units.speed*units.length**2)
         if not np.isfinite(floor) or floor<=0:
             raise ValueError('Invalid benchmark continuity reference')
         scale=(local[0],max(local[1],floor))
@@ -282,7 +285,7 @@ def run(cfg):
             if laminar:
                 kit=tit=negk=negt=limits=0;kr=tr=kc=tc=0.
             else:
-                kb=np.zeros(n,np.float32);kb[inlet]=k_in;ky,kit,kr=scalar(0,kb,freek,k);negk=int(np.sum(ky<1e-12));ky=np.maximum(ky,1e-12);kc=float(np.linalg.norm(ky-k)/np.linalg.norm(k));k+=ur*(ky-k);tb0=np.zeros(n,np.float32);tb0[fixedt]=tb[fixedt];ty,tit,tr=scalar(1,tb0,freet,tau);negt=int(np.sum(ty<1e-8));lo=np.maximum(1e-8,tau/2);hi=np.minimum(1e4,tau*2);limits=int(np.sum((ty[freet]<lo[freet])|(ty[freet]>hi[freet])));ty=np.clip(ty,lo,hi);ty[fixedt]=tb[fixedt];tc=float(np.linalg.norm(ty-tau)/np.linalg.norm(tau));tau+=ur*(ty-tau);nut+=ur*(native.scalar(x[:3*n],k,tau,2)-nut)
+                kb=np.zeros(n,np.float32);kb[inlet]=k_in;ky,kit,kr=scalar(0,kb,freek,k);negk=int(np.sum(ky<1e-12));ky=np.maximum(ky,1e-12);kc=float(np.linalg.norm(ky-k)/np.linalg.norm(k));k+=ur*(ky-k);tb0=np.zeros(n,np.float32);tb0[fixedt]=tb[fixedt];ty,tit,tr=scalar(1,tb0,freet,tau);negt=int(np.sum(ty<tau_floor));lo=np.maximum(tau_floor,tau/2);hi=np.minimum(1e4,tau*2);limits=int(np.sum((ty[freet]<lo[freet])|(ty[freet]>hi[freet])));ty=np.clip(ty,lo,hi);ty[fixedt]=tb[fixedt];tc=float(np.linalg.norm(ty-tau)/np.linalg.norm(tau));tau+=ur*(ty-tau);nut+=ur*(native.scalar(x[:3*n],k,tau,2)-nut)
             if not np.all(np.isfinite(np.r_[x,k,tau,nut])):raise RuntimeError('nonfinite RANS')
         row=dict(it=step,simple_iterations=len(h),simple_mom=h[-1]['rm'],simple_cont=h[-1]['rc'],simple_miss=max(h[-1]['rm'],h[-1]['rc'])>=cfg['simple_rtol'],pcg=sum(v['pcg'] for v in h),pressure_misses=sum(v['miss'] for v in h),pressure_true_rtol=h[-1]['pressure'],k_iterations=kit,tau_iterations=tit,k_true_rtol=kr,tau_true_rtol=tr,scalar_misses=int(kr>cfg['scalar_rtol'])+int(tr>cfg['scalar_rtol']),flow_change=change,k_change=kc,tau_change=tc,negative_k=negk,negative_tau=negt,tau_limited=limits,start_mom=float(local[0]/base[0]),start_cont=float(local[1]/base[1]))
         if native.p7fixed:

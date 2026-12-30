@@ -80,7 +80,15 @@ python3 tools/enable_sudo_assembled.py --solver-root "$HOME/NodalS_UNIFIED_STAGE
 
 The script checks the old adapter against the beta version, saves a backup and updates only `unified/ports_normal.py` in the chosen solver. Use the same command with `--restore` to undo it. It supports upgrades from the beta and Sudo versions. Fresh installations from this source already include both profiles. Case preparation rejects a missing assembled inlet adapter before solving.
 
-## Turbulent pipe
+## Enayet 90° bend, VMFL030
+
+Open the [Enayet guide](enayet.md) for wall height, core refinement, inlet transfer and 75° comparisons against measured and Fluent profiles.
+
+## VMFL003, 500D
+
+[Open the VMFL003 guide](vmfl003.md) for the graded O-grid, 50 m/s plug inlet, physical τ floor, and full-length and 50D checks against Moody. The full-length report also uses the published ANSYS target.
+
+## Turbulent pipe, 50D
 
 Choose the 50D pipe, set diameter and initial Reynolds number, scan, mesh and solve. The same y⁺ calculator uses a default target of 100 here. On **Solve & results**, select **Moody / section pressure errors** for signed Darcy-factor errors against the smooth-pipe Colebrook relation. Area-averaged pressures use exact linear tetrahedron cuts at 1–8D, 10–18D, 20–28D, 30–38D and 40–48D. The final 2D are excluded. The existing resident continuity denominator adjustment remains specific to this pipe.
 

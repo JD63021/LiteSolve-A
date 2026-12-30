@@ -69,6 +69,16 @@ def configure(c, threads=16, check_mesh=True):
                    simple_normalization='local',
                    pressure_relaxation=c.get('pressure_relaxation',.99),
                    momentum_damping=c.get('momentum_damping',.6))
+    elif cfg.get('benchmark_spec',{}).get('id')=='vmfl003_pipe_500D':
+        from nodals_gui import vmfl003 as vm
+        if cfg['benchmark_spec']!=vm.spec():raise ValueError('Incorrect VMFL003 metadata.')
+        speed=next(v['speed_m_s'] for v in cfg['boundaries'].values() if v['type']=='velocity_inlet')
+        vm.check_inputs(cfg,speed)
+        if check_mesh:
+            import numpy as np
+            with np.load(cfg['mesh'],allow_pickle=False) as m:
+                vm.check_plug(m,m['inlet_velocity'])
+        cfg.update(perf13_length_m=vm.D,perf13_speed_m_s=vm.SPEED)
     else:
         cfg.update(perf13_length_m=1.,perf13_speed_m_s=1.)
     sys.path.insert(0,str(WALL))
@@ -171,6 +181,9 @@ def main(argv=None,on_output=None):
             rc=proc.wait()
     if rc in (0,3) and (out/'result.json').is_file():
         print('RESULT',out/'result.json',flush=True)
+        if cfg.get('benchmark_spec',{}).get('id')=='vmfl003_pipe_500D':
+            from nodals_gui.unified_benchmark import report
+            report(out)
         return rc
     print('FAILED',rc,'see',out/'run.log',flush=True)
     return rc or 1

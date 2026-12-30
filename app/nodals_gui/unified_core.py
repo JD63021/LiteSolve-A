@@ -9,7 +9,7 @@ from scipy.sparse.csgraph import connected_components
 LOCAL=np.array([[1,2,3],[0,2,3],[0,1,3],[0,1,2]])
 MODES={'segregated':('simple','simple','full',False), 'simple_lower':('fgmres','simple','lower',False), 'simple_full':('fgmres','simple','full',False),'pcd_lower':('fgmres','pcd','lower',False),'pcd_full':('fgmres','pcd','full',False),'hybrid':('fgmres','pcd','full',True),'fast':('fgmres','simple','full',False)}
 MODES.update(mpi_simple=('simple','simple','full',False),perf13_simple=('simple','simple','full',False),resident_simple=('simple','simple','full',False),resident_coupled=('fgmres','simple','full',False))
-DEFAULT=dict(physics='laminar',scheme='steady',mode='simple_full',wall='dcc',backend='gpu',gpu=1,threads=16,density=1.,nu=.01,outer=800,outer_tol=1e-5,global_tol=1e-3,fg_tol=1e-3,fg_cap=240,restart=24,smoother='l1jacobi',fast_smoother='point',relax=.7,dt=5.,end=50.,picard_tol=1e-4,picard_cap=25,report=5,vtu=10,pcd_tol=1e-7)
+DEFAULT=dict(tau_floor_s=1e-12,physics='laminar',scheme='steady',mode='simple_full',wall='dcc',backend='gpu',gpu=1,threads=16,density=1.,nu=.01,outer=800,outer_tol=1e-5,global_tol=1e-3,fg_tol=1e-3,fg_cap=240,restart=24,smoother='l1jacobi',fast_smoother='point',relax=.7,dt=5.,end=50.,picard_tol=1e-4,picard_cap=25,report=5,vtu=10,pcd_tol=1e-7)
 
 def read(p):return json.loads(Path(p).read_text())
 def write(p,d):Path(p).write_text(json.dumps(d,indent=2,allow_nan=False)+'\n')
@@ -137,12 +137,15 @@ def configure(base,s,bcs,mesh,output):
         from cpu_mpi.settings import configure_mpi
         return configure_mpi(c,s.get('mpi_controls'))
     if resident:
+        c['tau_floor_s']=positive(s.get('tau_floor_s',DEFAULT['tau_floor_s']),'τ floor [s]')
+        if not 1.e-19 < c['tau_floor_s'] < 1.e4:
+            raise ValueError('Use a τ floor above 1e-19 and below 1e4 seconds. Try 1e-12.')
         c.update(resident_engine='perf13' if mode=='perf13_simple' else 'perf10',
                  resident_linear='fgmres' if mode=='resident_coupled' else 'simple')
         if mode=='perf13_simple':
             c.update(perf11_fp32=True,wall_quadrature='duffy_27_36',stabilization_metric='legacy')
     else:
-        c.pop('resident_engine',None);c.pop('resident_linear',None)
+        c.pop('tau_floor_s',None);c.pop('resident_engine',None);c.pop('resident_linear',None)
     return c
 
 def default_group(name):

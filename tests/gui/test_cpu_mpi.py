@@ -131,7 +131,7 @@ class Controls(unittest.TestCase):
         from nodals_gui.ahmed_gui import AhmedWorkspace
         from nodals_gui.step_gui import StepWorkspace
         from nodals_gui.poiseuille_gui import PipeWorkspace
-        for kind in bm.BENCHMARKS:
+        for kind in bm.MPI_BENCHMARKS:
             with self.subTest(kind=kind):
                 w=(AhmedWorkspace() if kind==bm.AHMED_ID else StepWorkspace(benchmark_id=kind)
                    if kind in bm.STEP_IDS else BenchmarkWorkspace(benchmark_id=kind))
@@ -182,7 +182,7 @@ class Controls(unittest.TestCase):
             w.rans_cores.setValue(count)
             self.assertFalse(w.rans_numerics.isHidden())
             w.rans_numerics.set_options(dict(k_sweeps=5,pressure_atol=1e-7,amg_level_sweeps=[2,None,3]))
-            for bid in bm.BENCHMARKS:
+            for bid in bm.MPI_BENCHMARKS:
                 w.open_mode('benchmark/'+bid)
                 s=w.stack.currentWidget().get_settings()
                 self.assertEqual((s['backend'],s['threads']),('mpi',str(count)))
@@ -198,7 +198,7 @@ class Controls(unittest.TestCase):
 
 class MeshContract(unittest.TestCase):
     def test_named_traces(self):
-        for kind in bm.BENCHMARKS:
+        for kind in bm.MPI_BENCHMARKS:
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp)
                 cfg,mesh=mesh_case(root,kind)

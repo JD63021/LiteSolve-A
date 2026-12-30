@@ -4,14 +4,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile
 import math, re, datetime
-from . import dfg3d_mesh
+from . import dfg3d_mesh, vmfl003 as vm
 from .unified_benchmark import (RANS_BENCHMARKS, PIPE_ID, SUDO_ID, CHOI_ID, AHMED_ID,
                                 STEP_ID, SLIP_ID, CYLINDER_ID)
 from .unified_core import read
 
 HERE=Path(__file__).resolve().parent
 BUNDLE=HERE/'mesh_defaults'
-CHANNELS={PIPE_ID:'cylinder', SUDO_ID:'sudo90', CHOI_ID:'choi180', AHMED_ID:'ahmed25',
+CHANNELS={PIPE_ID:'cylinder', vm.ID:'cylinder', SUDO_ID:'sudo90', CHOI_ID:'choi180', AHMED_ID:'ahmed25',
           STEP_ID:'ve_step', SLIP_ID:'ve_step'}
 # The earlier coarse case is only a fallback when the selected run is unavailable.
 FALLBACK=dfg3d_mesh.settings(dict(method='gmsh',sectors=64,span=32,h=.020))
@@ -70,7 +70,10 @@ def clean_request(key,req):
     s=bool(req.get('structured',False))
     d=dict(source=req['source'],structured=s,cap=_number(req['cap']))
     if key in (SLIP_ID,STEP_ID):d['step_id']=key
-    if key in (PIPE_ID,SUDO_ID,CHOI_ID):d['diameter']=_number(req['diameter'])
+    if key in (PIPE_ID,vm.ID,SUDO_ID,CHOI_ID):d['diameter']=_number(req['diameter'])
+    if key==vm.ID:
+        vm.check_request(req)
+        d['length']=vm.L
     if s:
         if key in (STEP_ID,SLIP_ID):
             fields=['floor_first','wall_first','up','near','tail','lower','upper','span']
@@ -136,7 +139,7 @@ def _settings(proj,key,b,c):
             raise ValueError('Project mesh was changed after preparation.')
     if (key in (STEP_ID,SLIP_ID) and 'structured' in b and
         bool(req.get('structured'))!=bool(b['structured'])):raise ValueError('Mesh method changed')
-    if key in (PIPE_ID,SUDO_ID,CHOI_ID) and 'diameter_m' in b and not math.isclose(float(b['diameter_m']),float(req['diameter'])):
+    if key in (PIPE_ID,vm.ID,SUDO_ID,CHOI_ID) and 'diameter_m' in b and not math.isclose(float(b['diameter_m']),float(req['diameter'])):
         raise ValueError('Dimension changed')
     return clean_request(key,req),prepared if prepared.is_file() else None
 

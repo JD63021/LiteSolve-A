@@ -1,6 +1,24 @@
-# LiteSolve-A | RANS and laminar benchmarks
+# LiteSolve-A for Linux | RANS and laminar benchmarks
 
 An open-source CFD workbench built around NodalS-lite. LiteSolve-A provides an editable stepwise workflow, an expert interface, a benchmarking workspace and a separate adaptive mesh-study workspace.
+
+## Enayet • VMFL030
+
+The Enayet launch defaults to invariant PERF10 SIMPLE with Original SST and a 1/7 power-law inlet. Integrated production and destruction remains selectable. The Solver tab accepts a Pipe43000 comparison/sections.npz for an interpolated 400D inlet. Use `bash run_enayet.sh --tets 915151` to select a unique saved Gmsh mesh of that size. Both PERF10 and PERF13 retain Original SST as a selectable baseline.
+
+Run `bash run_enayet.sh` to open the [Enayet bend workspace](docs/enayet.md) with structured and Gmsh 5 mesh controls, editable minimum τ and live 75° profile comparisons.
+
+## VMFL003 • Turbulent pipe, 500D
+
+Open the new RANS benchmark with `bash run_vmfl003.sh --gui`. To mesh and solve on GPU 0 directly, run `bash run_vmfl003.sh --gpu 0 --threads 16`. See [VMFL003 setup, mesh controls and pressure reports](docs/vmfl003.md).
+
+## Minimum τ
+
+For GPU resident PERF10 or PERF13 RANS, set **Minimum τ [s]** on the Physics page before preparing the case. New GUI cases use `1e-12`. Enter `1e-8` to compare with the original unscaled pipe runs. The value is stored in `model.case` and `case.json` as `tau_floor_s`. The solver logs `TAU_FLOOR` in seconds and internal units.
+
+The bound applies to free τ updates, SST integrands and eddy-viscosity projection. Prescribed inlet and wall values, ω safeguards and distance limits are unchanged. PERF13 converts seconds to the solver time scale. A case without the new key retains the previous internal bound.
+
+Run `bash launch.sh` on your existing Linux installation. The first solve builds the changed CUDA library. The packaged PERF10 launcher reuses the installed resident solver and creates its own worker in `.tau-cache`. You can change the bound between runs without recompiling.
 
 ## CPU MPI quick start
 
@@ -21,7 +39,7 @@ Run `bash launch.sh` from this folder and open **Benchmarking**. Choose **RANS b
 
 Open **Schäfer–Turek 3D** to load the saved Gmsh mesh from the converged 224-iteration run. If the GUI cannot find that run, choose the results parent and click **Find refined mesh**. The earlier Gmsh settings are clearly marked when used as a fallback.
 
-Each RANS benchmark offers **Saved mesh → Last run → Load mesh**. This opens a new project with the latest available mesh for that benchmark. The two step widths have independent histories. Review the physics and boundary conditions separately. When only settings are available, generate the mesh in **Mesh controls**. The archived Ahmed option uses the included A8 mesh.
+The six original RANS benchmarks and VMFL003 offer **Saved mesh → Last run → Load mesh**. This opens a new project with the latest available mesh for that benchmark. The two step widths have independent histories. Review the physics and boundary conditions separately. When only settings are available, generate the mesh in **Mesh controls**. The archived Ahmed option uses the included A8 mesh.
 
 Run `bash mesh_presets.sh` to list the chosen runs and write a small settings file in Downloads. Add `--root "/path/to/results"` for a custom search location. To package the application with the selected presets for another workstation, run `bash mesh_presets.sh --share`. The resulting `LiteSolve-A_Benchmarks_*.zip` includes available mesh volumes and settings. Add `--light` to keep only the cylinder volume and the RANS settings. This local export leaves the original runs in place and excludes their flow fields and logs. Check the printed list for missing cases before sharing.
 
@@ -35,8 +53,10 @@ The [laminar guide](docs/laminar.md) covers mesh controls, equations, outputs an
 
 ### RANS benchmarks
 
-All six RANS cases offer CPU MPI SIMPLE and GPU-resident SIMPLE with BF3 and centroid k–τ SST. The original GPU defaults remain in place until you choose the CPU option.
+The six original RANS cases offer CPU MPI SIMPLE and GPU-resident SIMPLE with BF3 and centroid k–τ SST. The original GPU defaults remain in place until you choose the CPU option.
 
+- **[VMFL003, 500D](docs/vmfl003.md)** compares pressure drop over the full length and ten 50D windows against the reference case and smooth-pipe friction correlation.
+- **[Enayet 90° bend, VMFL030](docs/enayet.md)** compares the speed profile at 75° against digitized measurements and Fluent. It includes structured and Gmsh meshes, a 1/7 inlet and optional developed profiles.
 - **Turbulent pipe, 50D.** Choose the diameter and Reynolds number and compare five pressure-drop windows with smooth-pipe Colebrook predictions.
 - **Sudo 90° circular bend.** Reproduce the earlier 104 mm, Re 60,000 setup with a normalized one-seventh inlet. Compare secondary-flow decay and axial velocity profiles against approximate Sudo and Kim et al. reference data.
 - **Choi 180° square U-bend.** Map the developed square-duct inlet to the new grid. Compare five velocity profiles with Choi measurements and Azore CFD.
@@ -79,3 +99,17 @@ Use the launch command and solver paths printed by the installer. Existing insta
 ## License
 
 GPL-3.0 beta distribution; inherited Apache-2.0 NodalS and MIT component notices are retained. External tools and libraries retain their respective licenses. See [license and source provenance](licenses/PROVENANCE.md).
+
+## Check the Linux benchmark integration
+
+Run these checks from the repository root in an environment with the GUI dependencies and a C++17 compiler.
+
+```bash
+export QT_QPA_PLATFORM=offscreen
+export PYTHONPATH="$PWD/app:$PWD/installers:$PWD/installers/resident/resident:$PWD/installers/resident"
+python3 -m unittest discover -s tests/gui
+python3 tests/enayet_inlet.py
+bash tests/check_enayet_pd.sh
+```
+
+The checks cover case preparation, postprocessing and host execution of the Enayet element code. A full CUDA flow run requires a separate GPU test.

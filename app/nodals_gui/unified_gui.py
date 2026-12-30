@@ -166,12 +166,17 @@ class UnifiedWorkspace(QWidget):
         l=self.page(NAMES[1],True);self.note(l,'Select a solver family. PERF13 SIMPLE uses FP32. PERF10 has FP64 global matrices and optional FGMRES. Both require steady GPU BF3 RANS, zero outlet traction and common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
         f=self.form(l);self.physics=combo([('Laminar','laminar'),('RANS k–τ SST','rans')]);f.addRow('Physics',self.physics);self.scheme=combo([('Steady','steady'),('Transient BDF1','bdf1'),('Transient BDF2 (BDF1 startup)','bdf2')]);f.addRow('Time scheme',self.scheme);self.mode=combo(SOLVERS,'simple_full');f.addRow('NSE solver',self.mode);self.wall=combo([('DCC','dcc'),('BF3','bf3')]);f.addRow('RANS wall correction',self.wall);self.backend=combo([('NVIDIA GPU','gpu'),('OpenMP CPU','cpu')]);f.addRow('Backend',self.backend)
         for k,label in [('gpu','GPU index'),('threads','OpenMP threads'),('density','Density [kg/m³]'),('nu','Kinematic viscosity [m²/s]')]:self.fields[k]=self.line(f,label,DEFAULT[k])
+        self.fields['tau_floor_s']=self.line(f,'Minimum τ [s]',DEFAULT['tau_floor_s'])
+        self.fields['tau_floor_s'].setToolTip('Lower bound for τ = 1/ω during SST updates and integration. Default 1e-12 s. Use 1e-8 s for the earlier pipe setting.')
+        self.tau_floor_label=f.labelForField(self.fields['tau_floor_s'])
         self.smoother=combo([('L1 Jacobi','l1jacobi'),('Symmetric MCGS','mcgs')]);f.addRow('Scalar / Schur AMG smoother',self.smoother);self.fast_smoother=combo([('Point Jacobi','point'),('4×4 nodal block Jacobi','block'),('Cell additive Schwarz','asm')]);f.addRow('Monolithic AMG smoother',self.fast_smoother)
         for k,label in [('outer','Max steady outer iterations'),('outer_tol','Steady outer change tolerance'),('global_tol','Global residual tolerance'),('relax','Steady relaxation'),('fg_tol','FGMRES relative tolerance'),('fg_cap','FGMRES max iterations'),('restart','FGMRES restart length'),('pcd_tol','Pure PCD auxiliary PCG tolerance'),('dt','Time step [s]'),('end','End time [s]'),('picard_tol','Picard relative tolerance per time step'),('picard_cap','Max Picard iterations per step'),('report','Steady residual report interval'),('vtu','VTU/checkpoint output interval')]:self.fields[k]=self.line(f,label,DEFAULT[k])
         self.physics.currentIndexChanged.connect(self.physics_changed);self.scheme.currentIndexChanged.connect(self.physics_changed);self.mode.currentIndexChanged.connect(self.physics_changed);self.backend.currentIndexChanged.connect(self.physics_changed);self.physics_changed();l.addStretch(1)
     def physics_changed(self,*_):
         rans=self.physics.currentData()=='rans';trans=self.scheme.currentData()!='steady';fast=self.mode.currentData()=='fast'
         resident=self.mode.currentData() in ('resident_simple','resident_coupled','perf13_simple')
+        for widget in (self.fields['tau_floor_s'],self.tau_floor_label):
+            widget.setVisible(rans and resident and not trans)
         if resident:self.wall.setCurrentIndex(self.wall.findData('bf3'))
         self.wall.setEnabled(rans and not resident);self.fast_smoother.setEnabled(fast);self.smoother.setEnabled(not fast);self.fields['gpu'].setEnabled(self.backend.currentData()=='gpu')
         for k in ('dt','end','picard_tol','picard_cap'):self.fields[k].setEnabled(trans)
@@ -355,7 +360,7 @@ class UnifiedWorkspace(QWidget):
         if self.prepared_key is None or self.prepared_key!=json.dumps(req,sort_keys=True):raise ValueError('Geometry/physics/patch controls changed or case not prepared. Prepare again.')
     def save_edits(self):
         self.require_prepared();cfg=json.loads(self.edit_case.toPlainText());base=self.prepared_cfg
-        protected=('mesh','output','benchmark_spec','boundaries','flow_model','time_scheme','flow_solver','schur','factorization','pcd_cleanup','wall_normal','wall_sampling','bf3','backend','transient_backend','cpu_threads','ranks','density','nu','resident_engine','resident_linear')
+        protected=('tau_floor_s','mesh','output','benchmark_spec','boundaries','flow_model','time_scheme','flow_solver','schur','factorization','pcd_cleanup','wall_normal','wall_sampling','bf3','backend','transient_backend','cpu_threads','ranks','density','nu','resident_engine','resident_linear')
         if any(cfg.get(k)!=base.get(k) for k in protected):raise ValueError('Protected mesh/BC/physics/solver selection changed. Use the corresponding pages and prepare again.')
         if cfg.get('allow_linear_miss') or cfg.get('fixed_iterations'):raise ValueError('This GUI requires converged solves; diagnostic overrides are not enabled.')
         write(self.project/'model.case',cfg);self.review_info.setText('Saved editable case.');return cfg
@@ -368,7 +373,9 @@ class UnifiedWorkspace(QWidget):
         if cfg.get('resident_engine')=='mpi':return ['-m','cpu_mpi.runner']
         if cfg.get('resident_engine')=='perf13':
             return ['-m','perf13.runner','--solver-root',self.scan_req['solver_root']]
-        script='run_resident.py' if cfg.get('resident_engine')=='perf10' else 'run_unified.py'
+        if cfg.get('resident_engine')=='perf10':
+            return [str(ROOT.parent/'installers/resident/resident/run_resident.py'),'--solver-root',self.scan_req['solver_root']]
+        script='run_unified.py'
         return [str(Path(self.scan_req['solver_root'])/script)]
     def run(self):
         cfg=self.save_edits();self.run_dir=None;self.history_mtime=None;self.log.clear();self.results.clear();self.plot([]);self.run_status.setText('Starting '+cfg['flow_model']+' / '+cfg['time_scheme'])

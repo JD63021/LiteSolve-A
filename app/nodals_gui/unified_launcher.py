@@ -14,7 +14,7 @@ class ModeWorkspace(QWidget):
         from .unified_benchmark import RANS_BENCHMARKS,LAMINAR_BENCHMARKS
         menus={'rans':RANS_BENCHMARKS,'laminar':LAMINAR_BENCHMARKS}
         families={
-            'rans':dict(title='RANS benchmarks',description='Choose GPU or multicore CPU MPI for the pipe, Sudo and Choi bends, Ahmed body and two backward-facing steps.'),
+            'rans':dict(title='RANS benchmarks',description='Six CPU MPI and GPU cases plus VMFL003 and Enayet with separate solver settings.'),
             'laminar':dict(title='Laminar benchmarks',description='Hagen–Poiseuille pipe, MMS refinement study and Schäfer–Turek 3D cylinder at Re 20.')}
         items=menus[family] if family else families
         panel=QWidget()
@@ -32,6 +32,9 @@ class ModeWorkspace(QWidget):
         title.setProperty('font_scale',1.5)
         layout.addWidget(title)
         if family=='rans':
+            note=QLabel('These presets apply to the six original cases. VMFL003 and Enayet have their own solver controls.')
+            note.setWordWrap(True)
+            layout.addWidget(note)
             from cpu_mpi.settings import physical_cores
             form=QFormLayout()
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
@@ -94,7 +97,10 @@ class ModeWorkspace(QWidget):
                     from .unified_benchmark_gui import BenchmarkWorkspace
                     from .unified_benchmark import AHMED_ID,STEP_IDS,CYLINDER_ID,LAMINAR_ID,MMS_ID
                     key=mode.split('/',1)[1]
-                    if key==MMS_ID:
+                    if key=='enayet_vmfl030':
+                        from .enayet_gui import EnayetWorkspace
+                        w=EnayetWorkspace(self)
+                    elif key==MMS_ID:
                         from .pipe_mms_gui import MMSWorkspace
                         w=MMSWorkspace(self)
                     elif key==CYLINDER_ID:

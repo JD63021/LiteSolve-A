@@ -38,7 +38,7 @@ class SudoTests(unittest.TestCase):
 
     def test_geometry_and_height(self):
         self.assertAlmostEqual(bend.spec()['length_m'],(20+math.pi)*.104)
-        self.assertEqual(set(bm.BENCHMARKS),{bend.SUDO_ID,bm.PIPE_ID,bm.CHOI_ID,bm.AHMED_ID,bm.STEP_ID,bm.SLIP_ID})
+        self.assertEqual(set(bm.BENCHMARKS),{bend.SUDO_ID,bm.PIPE_ID,bm.VMFL_ID,bm.CHOI_ID,bm.AHMED_ID,bm.STEP_ID,bm.SLIP_ID})
         u=bm.inlet_defaults(bend.D,bend.NU,60000)
         self.assertAlmostEqual(u['speed_m_s'],8.7)
         self.assertAlmostEqual(u['k'],.2838375)

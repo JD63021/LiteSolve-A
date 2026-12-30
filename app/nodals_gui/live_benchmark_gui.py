@@ -7,7 +7,7 @@ from PySide6.QtCore import QProcess,QProcessEnvironment,QTimer,Qt
 from PySide6.QtWidgets import (QApplication,QCheckBox,QDialog,QHBoxLayout,QLabel,
                                QPushButton,QTabWidget,QVBoxLayout)
 from .live_benchmark import revision
-from .unified_benchmark import LAMINAR_ID
+from .unified_benchmark import LAMINAR_ID,VMFL_ID
 from .unified_core import read
 from .unified_gui import ROOT
 from .unified_sudo import SUDO_ID
@@ -24,6 +24,7 @@ class LiveBenchmark(QDialog):
         self.kind=workspace.benchmark_id
         self.python=workspace.solver_python.text()
         self.setWindowTitle('Hagen–Poiseuille • pressure and velocity' if self.kind==LAMINAR_ID else '3H slip step • reattachment length' if self.kind==SLIP_ID else 'Vogel–Eaton • reattachment length' if self.kind in STEP_IDS else 'Ahmed body • drag and lift' if self.kind==AHMED_ID else 'Live Choi / Azore CFD' if self.kind==CHOI_ID else 'Live Sudo / Kim comparison' if self.kind==SUDO_ID else 'Live Moody comparison')
+        if self.kind==VMFL_ID:self.setWindowTitle('VMFL003 • Live pressure drop vs Moody')
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(1320,820)
         self.box=QVBoxLayout(self)
@@ -90,7 +91,10 @@ class LiveBenchmark(QDialog):
                 self.timer.stop()
                 return
         try:
-            self.location.setText(str(self.run))
+            if self.kind==VMFL_ID:
+                self.location.setText(self.run.name)
+                self.location.setToolTip(str(self.run))
+            else:self.location.setText(str(self.run))
             if not (self.run/'case.json').exists():
                 self.status.setText('Waiting for case.json in the selected run folder…')
                 return

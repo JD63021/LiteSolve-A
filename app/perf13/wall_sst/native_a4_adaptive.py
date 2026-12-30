@@ -80,7 +80,7 @@ class Native:
   t=time.perf_counter();saved=self.stats.copy();den=self.nut_den;checks={}
   # RESIDENT_K_RHS_AUDIT_V41: compare near-zero production on a physical load scale.
   from resident_audit import k_load_scale,k_rhs_error,shear_probe,FLOOR_FRACTION
-  kscale=k_load_scale(self.x,self.cells[:,:4],k,tau)
+  kscale=k_load_scale(self.x,self.cells[:,:4],k,tau,getattr(self,'tau_floor',1e-8))
   def enable(v):
    if self.lib.rans_perf3_enable(v):raise RuntimeError('PERF3 cache toggle failed')
   def compare(name,a,b,tol):

@@ -27,7 +27,8 @@ def pipe_case():
 
 class LaminarBenchmarks(unittest.TestCase):
     def test_registry(self):
-        self.assertEqual(len(bm.RANS_BENCHMARKS),6)
+        self.assertEqual(len(bm.MPI_BENCHMARKS),6)
+        self.assertEqual(set(bm.RANS_BENCHMARKS),set(bm.MPI_BENCHMARKS)|{bm.VMFL_ID,'enayet_vmfl030'})
         self.assertEqual(set(bm.LAMINAR_BENCHMARKS),{dfg.ID,bm.LAMINAR_ID,bm.MMS_ID})
         self.assertFalse(set(bm.RANS_BENCHMARKS)&set(bm.LAMINAR_BENCHMARKS))
 

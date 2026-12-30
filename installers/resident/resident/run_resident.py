@@ -93,6 +93,9 @@ def main():
     validate(c);d=translated(c);d.update(cpu_threads=a.threads,host_threads=a.threads,wall_threads=a.threads)
     conf=json.loads((a.solver_root/'resident_perf10_location.json').read_text());r=Path(conf['module']);wall=r/'wall_sst'
     if not (wall/'build/libsimple.so').is_file() or not (r/'RESIDENT_NATIVE_TEST.ok').is_file():raise RuntimeError('Resident backend not installed/tested; run M4 installer')
+    if 'tau_floor_s' in d:
+        from perf10_tau import prepare
+        wall=prepare(wall)
     prefix=Path(d['output']);out=prefix.with_name(prefix.name+'_perf10_'+d['resident_linear']+'_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f'));out.mkdir(parents=True);d['output']=str(out)
     (out/'launch.case').write_text(json.dumps(d,indent=2)+'\n');(out/'case.json').write_text(json.dumps(d,indent=2)+'\n')
     env=dict(os.environ,CUDA_VISIBLE_DEVICES=str(a.gpu),OMP_NUM_THREADS=str(a.threads),OMP_DYNAMIC='false',OPENBLAS_NUM_THREADS='1',MKL_NUM_THREADS='1',NODALS_RESIDENT_FGMRES=str(int(d['resident_linear']=='fgmres')),NODALS_RESIDENT_FG_RESTART=str(d.get('fgmres_restart',24)),NODALS_RESIDENT_FG_CAP=str(d.get('fgmres_maxiter',240)),NODALS_RESIDENT_FG_TOL=str(d.get('fgmres_rtol',1e-3)))

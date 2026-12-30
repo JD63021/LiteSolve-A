@@ -14,3 +14,7 @@ The isolated `app/perf13` source comes from the supplied VE_Wide_BF3 package, in
 The `solver_overlays` directory preserves the source patches and their predecessor checksums. `installers/resident` preserves M4.1, including its CUDA and smoke-test gates. `legacy_adaptive` retains the MultiPort backend used by the separate legacy Adaptive workspace, with its M2 early-accept and M5 control patches. Reused NodalS C++/CUDA source and vendor headers are covered by the upstream notices; the separate DCC and fast transient ports retain their accompanying documentation. The TGV reference data have source attribution in the associated `reference/SOURCE.md`.
 
 Gmsh, PySide6, VTK, ParaView, CUDA and other external dependencies are installed separately, not redistributed as binaries. No claim is made that they are relicensed. Review third-party notices when redistributing modified bundles.
+
+## Enayet PERF10 integration
+
+The bundled PERF10 sources in app/enayet_engine/perf10 were adapted from the LiteSolve-A Windows distribution of the pinned NodalS GPU engine above. The resident adapter and audit changes use JD63021/LiteSolve-A revision 79492af6aae64a45cb7e186e5627090bb37b6946. This Linux port uses shared objects, isolated nvcc builds, distinct CUDA synchronization names, the LiteSolve τ floor, and the Enayet checkpoint and validation interfaces. No compiled binaries are bundled.

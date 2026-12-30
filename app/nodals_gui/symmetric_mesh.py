@@ -34,7 +34,7 @@ def plan(req):
         rings=transition=0
         name='Graded square'
     elif kind in ('cylinder','sudo90'):
-        up,arc,down=(50*d,0.,0.) if kind=='cylinder' else (sudo.UP,math.pi*sudo.RC/2,sudo.DOWN)
+        up,arc,down=(positive(req.get('length',50*d),'Pipe length'),0.,0.) if kind=='cylinder' else (sudo.UP,math.pi*sudo.RC/2,sudo.DOWN)
         n=integer(req['sectors'],'Circumferential divisions',16,512)
         if n%8:raise ValueError('Circumferential divisions must be a multiple of 8')
         # Convert the face-normal height on the faceted pipe to radial spacing.
@@ -130,7 +130,9 @@ def path(kind,d,steps,pipe_length_D=50.):
 
 
 def build(req):
-    return build_sweep(req,plan(req))
+    p=plan(req)
+    length_D=float(req.get('length',50*float(req['diameter'])))/float(req['diameter']) if req['source']=='cylinder' else 50.
+    return build_sweep(req,p,pipe_length_D=length_D)
 
 
 def build_sweep(req,p,pipe_length_D=50.):
@@ -199,7 +201,14 @@ def run(req,out,scan):
     kind=req['source']
     d=float(req['diameter'])
     if scan:req=dict(req,first=d*.085,growth=1.2,axial=2,sectors=24,cap=500000)
-    X,E,faces,p=build(req)
+    if scan and kind=='cylinder' and req['length']>50*d:
+        # The preview needs only the two end rings of a straight extrusion.
+        p=plan(req)
+        p['expected_tets']//=p['intervals'][0]
+        p['intervals']=[1,0,0]
+        X,E,faces,p=build_sweep(req,p,pipe_length_D=req['length']/d)
+    else:
+        X,E,faces,p=build(req)
     E,faces,audit=audit_mesh(X,E,faces)
     area=d*d if kind=='choi180' else np.pi*d*d/4
     if abs(audit['volume_m3']/(area*req['length'])-1)>.05:raise ValueError('Check swept volume')

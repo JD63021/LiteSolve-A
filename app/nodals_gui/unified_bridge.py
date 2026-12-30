@@ -8,10 +8,16 @@ from .unified_surface import face_snapshot,validate_original,group_arrays,PREFIX
 
 def prepare(root,project):
     root=Path(root).resolve();project=Path(project).resolve();req=read(project/'prepare.json');s=req['settings']
+    from . import vmfl003 as vm
+    is_vm=req.get('benchmark_spec',{}).get('id')==vm.ID
+    standalone=is_vm and s['mode']=='perf13_simple'
     mpi=s.get('mode')=='mpi_simple'
+    if mpi and is_vm:raise ValueError('VMFL003 requires the pipe workspace solver settings')
     if mpi:
         from cpu_mpi.benchmark_mesh import build_mesh
         base={}
+    elif standalone:
+        base=dict(turbulence_model='ktau_sst',graddiv=1.,supg=1.,pspg=1.)
     else:
         if not (root/'run_unified.py').exists():raise RuntimeError('Select the installed NodalS_UNIFIED_STAGE1/turbulence/nodals_lite directory')
         sys.path[:0]=[str(root),str(root/'generalized_cpu')]
@@ -25,7 +31,10 @@ def prepare(root,project):
     X,E,faces=load_npz(project/'raw.npz');E,faces,audit=audit_mesh(X,E,faces);groups,bcs=group_faces(faces,req['assignments'],req['conditions'],s['physics'])
     mesh_path=project/f'mesh_prepared_{time.time_ns()}.npz'
     cfg=configure(base,s,bcs,mesh_path,project/'runs'/'solution')
-    if mpi:
+    if is_vm:vm.check_sweep(X,E,faces,read(project/'mesh_request.json'))
+    if standalone:
+        m=vm.resident_mesh(X,E,groups,cfg)
+    elif mpi:
         m=build_mesh(X,E,groups,cfg,req.get('benchmark_spec',{}))
     else:
         m=build_mesh(X,E,groups,cfg)
@@ -34,7 +43,7 @@ def prepare(root,project):
     validate_original({k[len(PREFIX):]:v for k,v in snapshot.items() if k.startswith(PREFIX)},req['assignments'],group_arrays(m,cfg));m.update(snapshot)
     # Keep validated pipe diagnostics only for untouched benchmark geometry and matching ports.
     meta=read(project/'geometry.json')
-    if not mpi and meta.get('source')=='benchmark' and meta.get('benchmark')==s['physics'] and meta.get('reference') and set(groups)=={f['id'] for f in meta['faces']} and all(k==v for k,v in req['assignments'].items()):
+    if not mpi and not standalone and meta.get('source')=='benchmark' and meta.get('benchmark')==s['physics'] and meta.get('reference') and set(groups)=={f['id'] for f in meta['faces']} and all(k==v for k,v in req['assignments'].items()):
         ref=dict(meta['reference']);ref['Ub']=next(b['speed_m_s'] for b in bcs.values() if b['type']=='velocity_inlet');ref['Re']=ref['Ub']*ref['D']/cfg['nu'];cfg['reference']=ref
         source=read(root/'cases_unified'/f"{meta['benchmark']}_pipe.case")
         with np.load(root/Path(source['mesh']),allow_pickle=False) as raw:
