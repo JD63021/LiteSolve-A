@@ -2,15 +2,17 @@
 
 An open-source CFD workbench built around NodalS-lite. LiteSolve-A provides an editable stepwise workflow, an expert interface, a benchmarking workspace and a separate adaptive mesh-study workspace.
 
-## Enayet • VMFL030
+## Enayet 90° bend
 
 The Enayet launch defaults to invariant PERF10 SIMPLE with Original SST and a 1/7 power-law inlet. Integrated production and destruction remains selectable. The Solver tab accepts a Pipe43000 comparison/sections.npz for an interpolated 400D inlet. Use `bash run_enayet.sh --tets 915151` to select a unique saved Gmsh mesh of that size. Both PERF10 and PERF13 retain Original SST as a selectable baseline.
 
-Run `bash run_enayet.sh` to open the [Enayet bend workspace](docs/enayet.md) with structured and Gmsh 5 mesh controls, editable minimum τ and live 75° profile comparisons.
+Run `bash run_enayet.sh` to open the [Enayet bend workspace](docs/enayet.md) with structured, Gmsh 5, square-core O-grid and hybrid meshes. The hybrid option can extend Delaunay refinement through 25% or 50% of the downstream pipe.
 
-## VMFL003 • Turbulent pipe, 500D
+Use `bash run_enayet_bf3.sh` for **P1+BF3/P0** with monolithic FGMRES, global Schur correction and k–ω SST. [Reuse an existing BF3 build or build it once](app/bf3p0/README.md). The GUI never compiles this solver. All three Enayet solver choices share the mesh controls and live 75° comparison against Enayet measurements and commercial code public data.
 
-Open the new RANS benchmark with `bash run_vmfl003.sh --gui`. To mesh and solve on GPU 0 directly, run `bash run_vmfl003.sh --gpu 0 --threads 16`. See [VMFL003 setup, mesh controls and pressure reports](docs/vmfl003.md).
+## Turbulent pipe (500D)
+
+Open the RANS benchmark with `bash run_pipe_500d.sh --gui`. To mesh and solve on GPU 0 directly, run `bash run_pipe_500d.sh --gpu 0 --threads 16`. See [500D pipe setup, mesh controls and pressure reports](docs/pipe_500d.md).
 
 ## Minimum τ
 
@@ -18,7 +20,7 @@ For GPU resident PERF10 or PERF13 RANS, set **Minimum τ [s]** on the Physics pa
 
 The bound applies to free τ updates, SST integrands and eddy-viscosity projection. Prescribed inlet and wall values, ω safeguards and distance limits are unchanged. PERF13 converts seconds to the solver time scale. A case without the new key retains the previous internal bound.
 
-Run `bash launch.sh` on your existing Linux installation. The first solve builds the changed CUDA library. The packaged PERF10 launcher reuses the installed resident solver and creates its own worker in `.tau-cache`. You can change the bound between runs without recompiling.
+Run `bash launch.sh` on your existing Linux installation. The first PERF10 or PERF13 solve builds any required CUDA library. The packaged PERF10 launcher reuses the installed resident solver and creates its own worker in `.tau-cache`. You can change the bound between runs without recompiling.
 
 ## CPU MPI quick start
 
@@ -39,7 +41,7 @@ Run `bash launch.sh` from this folder and open **Benchmarking**. Choose **RANS b
 
 Open **Schäfer–Turek 3D** to load the saved Gmsh mesh from the converged 224-iteration run. If the GUI cannot find that run, choose the results parent and click **Find refined mesh**. The earlier Gmsh settings are clearly marked when used as a fallback.
 
-The six original RANS benchmarks and VMFL003 offer **Saved mesh → Last run → Load mesh**. This opens a new project with the latest available mesh for that benchmark. The two step widths have independent histories. Review the physics and boundary conditions separately. When only settings are available, generate the mesh in **Mesh controls**. The archived Ahmed option uses the included A8 mesh.
+The six original RANS benchmarks and the 500D pipe offer **Saved mesh → Last run → Load mesh**. This opens a new project with the latest available mesh for that benchmark. The two step widths have independent histories. Review the physics and boundary conditions separately. When only settings are available, generate the mesh in **Mesh controls**. The archived Ahmed option uses the included A8 mesh.
 
 Run `bash mesh_presets.sh` to list the chosen runs and write a small settings file in Downloads. Add `--root "/path/to/results"` for a custom search location. To package the application with the selected presets for another workstation, run `bash mesh_presets.sh --share`. The resulting `LiteSolve-A_Benchmarks_*.zip` includes available mesh volumes and settings. Add `--light` to keep only the cylinder volume and the RANS settings. This local export leaves the original runs in place and excludes their flow fields and logs. Check the printed list for missing cases before sharing.
 
@@ -55,8 +57,8 @@ The [laminar guide](docs/laminar.md) covers mesh controls, equations, outputs an
 
 The six original RANS cases offer CPU MPI SIMPLE and GPU-resident SIMPLE with BF3 and centroid k–τ SST. The original GPU defaults remain in place until you choose the CPU option.
 
-- **[VMFL003, 500D](docs/vmfl003.md)** compares pressure drop over the full length and ten 50D windows against the reference case and smooth-pipe friction correlation.
-- **[Enayet 90° bend, VMFL030](docs/enayet.md)** compares the speed profile at 75° against digitized measurements and Fluent. It includes structured and Gmsh meshes, a 1/7 inlet and optional developed profiles.
+- **[Turbulent pipe (500D)](docs/pipe_500d.md)** compares pressure drop over the full length and ten 50D windows against commercial code public data for the full pipe and the smooth-pipe friction correlation for each section.
+- **[Enayet 90° bend](docs/enayet.md)** compares the speed profile at 75° against digitized measurements and commercial code public data. It includes structured and Gmsh meshes, a 1/7 inlet and optional developed profiles.
 - **Turbulent pipe, 50D.** Choose the diameter and Reynolds number and compare five pressure-drop windows with smooth-pipe Colebrook predictions.
 - **Sudo 90° circular bend.** Reproduce the earlier 104 mm, Re 60,000 setup with a normalized one-seventh inlet. Compare secondary-flow decay and axial velocity profiles against approximate Sudo and Kim et al. reference data.
 - **Choi 180° square U-bend.** Map the developed square-duct inlet to the new grid. Compare five velocity profiles with Choi measurements and Azore CFD.

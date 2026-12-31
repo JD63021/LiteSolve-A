@@ -192,7 +192,7 @@ def run(cfg):
     # Inlet-flux reference only for the two steady turbulent pipe benchmarks.
     # Preserve the original local residuals for all frozen operator audits.
     def benchmark_residual_base(local):
-        if not cfg.get('resident_unified') or cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','vmfl003_pipe_500D'):
+        if not cfg.get('resident_unified') or cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','turbulent_pipe_500D'):
             return local
         floor=float(cfg['benchmark_continuity_scale'])/(units.speed*units.length**2)
         if not np.isfinite(floor) or floor<=0:

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from .unified_core import read,write,positive
 
-from . import vmfl003 as vm
+from . import pipe_500d as vm
 from .unified_sudo import SUDO_ID
 from .unified_choi import CHOI_ID
 from .unified_ahmed import AHMED_ID
@@ -18,18 +18,18 @@ from .pipe_mms import ID as MMS_ID
 PIPE_ID='smooth_pipe_50D'
 BENCHMARKS={PIPE_ID:dict(title='Turbulent smooth circular pipe (50D)',length_D=50.,windows_D=((1.,8.),(10.,18.),(20.,28.),(30.,38.),(40.,48.)))}
 BENCHMARKS[PIPE_ID]['description']='Compare pressure losses over five sections with smooth-pipe Colebrook predictions.'
-VMFL_ID=vm.ID
-BENCHMARKS[VMFL_ID]=dict(title='VMFL003 • Turbulent pipe (500D)',length_D=vm.LENGTH_D,
-    description='50 m/s plug inlet on a graded O-grid. Compare the full pressure drop and ten 50D sections with Moody.')
+PIPE_500D_ID=vm.ID
+BENCHMARKS[PIPE_500D_ID]=dict(title='Turbulent pipe (500D)',length_D=vm.LENGTH_D,
+    description='50 m/s plug inlet on a graded O-grid. Compare ten 50D sections with Moody and the full pressure drop with commercial code public data.')
 BENCHMARKS[SUDO_ID]=dict(title='Sudo 90° circular bend',description='Compare secondary-flow decay and downstream velocity profiles with Sudo and Kim et al.')
 BENCHMARKS[CHOI_ID]=dict(title='Choi 180° square U-bend',description='Developed square-duct inlet and five midplane velocity profiles compared with Choi and Azore CFD.')
 BENCHMARKS[AHMED_ID]=dict(title='Ahmed body • 25° rear slant',description='Full wind tunnel with a ground gap and wake refinement. Compare drag and lift with Meile et al.')
 BENCHMARKS[STEP_ID]=dict(title='Vogel–Eaton backward-facing step',description='Compare reattachment length and signed floor shear on a full-width step with physical sidewalls.')
 BENCHMARKS[SLIP_ID]=dict(title='Backward-facing step • 3H slip sides (quasi-2D)',description='Use a narrow Vogel–Eaton channel with two slip planes. Compare reattachment errors against 6.667H on mirrored or Gmsh tetrahedra.')
 LAMINAR_ID='laminar_pipe_50D'
-MPI_BENCHMARKS=tuple(key for key in BENCHMARKS if key!=VMFL_ID)
+MPI_BENCHMARKS=tuple(key for key in BENCHMARKS if key!=PIPE_500D_ID)
 RANS_BENCHMARKS=BENCHMARKS.copy()
-RANS_BENCHMARKS['enayet_vmfl030']=dict(title='Enayet 90° bend • VMFL030',description='Control wall height and radial layers or use Gmsh 5 with a Delaunay core. Compare speed at 75° with Enayet and Fluent.')
+RANS_BENCHMARKS['enayet_bend_90']=dict(title='Enayet 90° bend',description='Compare the 75° profile with Enayet and commercial code public data. Choose structured, O-grid, Delaunay or hybrid meshes.')
 LAMINAR_BENCHMARKS={
     LAMINAR_ID:dict(title='Circular pipe • Hagen–Poiseuille',description='Change Reynolds number and mesh resolution. Compare pressure loss over five sections and the axial velocity profile.'),
     MMS_ID:dict(title='Hagen–Poiseuille • MMS convergence',description='Refine a short pipe automatically. Compare velocity and shifted pressure L² errors and measure their convergence orders.'),
@@ -42,7 +42,7 @@ def spec(D):
 
 def check_spec(b):
     if isinstance(b,dict) and b.get('id')==vm.ID:
-        if b!=vm.spec():raise ValueError('VMFL003 geometry or reference changed.')
+        if b!=vm.spec():raise ValueError('500D pipe geometry or reference changed.')
         return b
     if not isinstance(b,dict) or b.get('id')!=PIPE_ID:raise ValueError('Not a 50D pipe benchmark case')
     expected=spec(b['diameter_m'])

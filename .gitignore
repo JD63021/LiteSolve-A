@@ -23,3 +23,5 @@ backup_*/
 *.ok
 *.sha256.tmp
 !app/nodals_gui/ahmed_a8.npz
+/app/bf3p0/read_velocity
+/app/bf3p0/solver_tree/source/turbulence/sst_gpu_v2/source/puretet_profile5_eq5_hxt5b/nodals_hxt5b_fp64_graddiv_blocklu

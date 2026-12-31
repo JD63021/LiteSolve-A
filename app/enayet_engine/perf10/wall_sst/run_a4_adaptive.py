@@ -201,7 +201,7 @@ def run(cfg):
     # Use the prepared inlet load for custom cases and the 50D pipe.
     # Preserve the original local residuals for all frozen operator audits.
     def benchmark_residual_base(local):
-        if not cfg.get('resident_unified') or (cfg.get('case_kind')!='general_rans' and cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','vmfl003_pipe_500D')):
+        if not cfg.get('resident_unified') or (cfg.get('case_kind')!='general_rans' and cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','turbulent_pipe_500D')):
             return local
         floor=float(cfg['benchmark_continuity_scale'])
         if not np.isfinite(floor) or floor<=0:

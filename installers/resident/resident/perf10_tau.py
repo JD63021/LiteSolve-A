@@ -36,7 +36,7 @@ def patch(wall,shared):
     runner=wall/'run_a4_adaptive.py'
     old="cfg.get('benchmark_spec',{}).get('id')!='smooth_pipe_50D'"
     if old in runner.read_text():
-        edit(runner,[(old,"cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','vmfl003_pipe_500D')",1)])
+        edit(runner,[(old,"cfg.get('benchmark_spec',{}).get('id') not in ('smooth_pipe_50D','turbulent_pipe_500D')",1)])
     checks=wall/'resident_audit.py'
     if checks.is_file() and 'np.maximum(tau,1e-8)' in checks.read_text():
         edit(checks,[('def k_load_scale(X, E, k, tau):','def k_load_scale(X, E, k, tau, tau_floor=1e-8):',1),

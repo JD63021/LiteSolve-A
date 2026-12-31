@@ -9,7 +9,7 @@ elif [[ -n "${1:-}" ]]; then
 fi
 cd -- "$(dirname -- "$0")"
 export LITESOLVE_OPEN_ENAYET=1
-unset LITESOLVE_OPEN_VMFL003
+unset LITESOLVE_OPEN_PIPE_500D
 export LITESOLVE_SOLVER_PYTHON="${LITESOLVE_SOLVER_PYTHON:-$(command -v python3)}"
 if [[ -z "${LITESOLVE_MESH_PYTHON:-}" ]];then
  for py in "$HOME/litesolve-gui-venv/bin/python" "$HOME/miniconda3/bin/python" "$(command -v python3)" "$HOME/gmsh5-venv/bin/python";do

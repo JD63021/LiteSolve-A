@@ -18,7 +18,9 @@ def mesh_quality(X,E):
     return V,quality,ncomp
 
 
-def write_mesh_vtu(path,X,E):
+def write_mesh_vtu(path,X,E,*,hexahedra=False,structured_count=None):
+    width,cell_type=(8,12) if hexahedra else (4,10)
+    if E.ndim!=2 or E.shape[1]!=width:raise ValueError('Unexpected VTU cell connectivity')
     import base64,struct,xml.etree.ElementTree as ET
     root=ET.Element('VTKFile',type='UnstructuredGrid',version='0.1',byte_order='LittleEndian',header_type='UInt32')
     piece=ET.SubElement(ET.SubElement(root,'UnstructuredGrid'),'Piece',NumberOfPoints=str(len(X)),NumberOfCells=str(len(E)))
@@ -26,7 +28,10 @@ def write_mesh_vtu(path,X,E):
         a=np.ascontiguousarray(a,dtype={'Float64':'<f8','Int32':'<i4','UInt8':'u1'}[typ]);raw=a.tobytes()
         if len(raw)>=2**32:raise ValueError('VTU array exceeds UInt32 size')
         item=ET.SubElement(parent,'DataArray',Name=name,type=typ,NumberOfComponents=str(components),format='binary');item.text=base64.b64encode(struct.pack('<I',len(raw))+raw).decode('ascii')
-    add(ET.SubElement(piece,'Points'),'Points',X,'Float64',3);c=ET.SubElement(piece,'Cells');add(c,'connectivity',E.ravel(),'Int32');add(c,'offsets',4*np.arange(1,len(E)+1),'Int32');add(c,'types',np.full(len(E),10),'UInt8')
+    add(ET.SubElement(piece,'Points'),'Points',X,'Float64',3);c=ET.SubElement(piece,'Cells');add(c,'connectivity',E.ravel(),'Int32');add(c,'offsets',width*np.arange(1,len(E)+1),'Int32');add(c,'types',np.full(len(E),cell_type),'UInt8')
+    if structured_count is not None:
+        data=ET.SubElement(piece,'CellData',Scalars='Delaunay')
+        add(data,'Delaunay',np.arange(len(E))>=structured_count,'UInt8')
     tmp=path.with_suffix('.tmp');ET.ElementTree(root).write(tmp,encoding='utf-8',xml_declaration=True);tmp.replace(path)
 
 

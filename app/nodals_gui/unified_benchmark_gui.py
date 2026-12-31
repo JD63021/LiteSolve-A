@@ -9,7 +9,7 @@ from PySide6.QtGui import QDesktopServices,QPixmap
 from PySide6.QtWidgets import (QSpinBox,QFormLayout,QLayout,QHeaderView,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QLineEdit,QDialog,QPlainTextEdit,QFileDialog,QTableWidgetItem,QComboBox,QScrollArea,QTabWidget,QSizePolicy)
 from .unified_gui import UnifiedWorkspace,combo,table,cell,NAMES,SOLVER
 from .unified_core import positive,integer,read
-from . import unified_choi as choi, vmfl003 as vm
+from . import unified_choi as choi, pipe_500d as vm
 from .symmetric_mesh import plan
 from .unified_benchmark import BENCHMARKS,LAMINAR_BENCHMARKS,PIPE_ID,spec,guidance,inlet_defaults,target_height
 from . import unified_sudo as sudo
@@ -132,13 +132,13 @@ class BenchmarkBase(UnifiedWorkspace):
 
 class BenchmarkWorkspace(BenchmarkBase):
     is_laminar=False
-    is_vmfl=False
+    is_pipe_500d=False
     def __init__(self,parent=None,benchmark_id=PIPE_ID):
         if benchmark_id not in BENCHMARKS:
             raise ValueError('Unknown benchmark')
         self.benchmark_id=benchmark_id
         self.is_choi=benchmark_id==choi.CHOI_ID
-        self.is_vmfl=benchmark_id==vm.ID
+        self.is_pipe_500d=benchmark_id==vm.ID
         self.is_bend=benchmark_id not in (PIPE_ID,vm.ID)
         self.model=choi if self.is_choi else sudo
         self.report_module='choi_report' if self.is_choi else 'sudo_report'
@@ -157,7 +157,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.fields['outer'].setText('2000');self.fields['outer_tol'].setText('0.001');self.fields['global_tol'].setText('0.01');self.fields['report'].setText('10');self.fields['vtu'].setText('100')
         self.bulk_first.clear();self.bulk_layers.setText('3');self.bulk_ratio.setText('1.2')
         self.physics_changed();self.update_guidance();self.status.setText('Scan the Choi bend to use the developed square-duct inlet.' if self.is_choi else 'Scan the Sudo geometry to set the one-seventh inlet.' if self.is_bend else 'Enter pipe diameter and Reynolds number, then scan the geometry.')
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             self.mode.setCurrentIndex(self.mode.findData('perf13_simple'))
             for key,value in dict(vm.CONTROLS,nu=vm.NU,density=vm.RHO,gpu=0).items():
                 self.fields[key].setText(str(value))
@@ -184,7 +184,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         source='choi180' if self.is_choi else 'sudo90' if self.is_bend else 'cylinder'
         methods=[('Globally symmetric • graded square',True)] if self.is_choi else [
             ('Gmsh • tetrahedra and optional wall layers',False),('Globally symmetric • graded O-grid',True)]
-        if self.is_vmfl:methods=[('Globally symmetric • graded O-grid',True)]
+        if self.is_pipe_500d:methods=[('Globally symmetric • graded O-grid',True)]
         self.method=combo(methods)
         f.addRow('Mesh method',self.method)
         self.source=combo([('Gmsh',source)])
@@ -192,19 +192,19 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.geom_path=QLineEdit()
         self.scale=QLineEdit('1')
         self.diameter=self.line(f,'Square side D [m]' if self.is_choi else 'Pipe diameter D [m]',self.model.D if self.is_bend else .0889)
-        self.diameter.setReadOnly(self.is_bend or self.is_vmfl)
-        if self.is_vmfl:self.diameter.setText(str(vm.D))
+        self.diameter.setReadOnly(self.is_bend or self.is_pipe_500d)
+        if self.is_pipe_500d:self.diameter.setText(str(vm.D))
         length=self.model.spec()['length_m'] if self.is_bend else 4.445
-        self.length=self.line(f,'Total centreline length [m]' if self.is_bend else 'Length L = 500D [m]' if self.is_vmfl else 'Length L = 50D [m]',f'{length:.9g}')
+        self.length=self.line(f,'Total centreline length [m]' if self.is_bend else 'Length L = 500D [m]' if self.is_pipe_500d else 'Length L = 50D [m]',f'{length:.9g}')
         self.length.setReadOnly(True)
         self.target_re=self.line(f,'Initial Reynolds number (sets inlet on scan)',72600 if self.is_choi else 60000 if self.is_bend else 20 if self.is_laminar else 100000)
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             self.length.setText(str(vm.L))
             self.target_re.setText(f'{vm.RE:.12g}')
             self.target_re.setReadOnly(True)
             f.labelForField(self.target_re).setText('Reynolds number')
             self.note(l,'Smooth pipe • 50 m/s plug inlet • 0 Pa outlet traction • air at 1.225 kg/m³ and μ = 1.7894 × 10⁻⁵ Pa·s. '
-                        'Compare area-averaged static pressure across 500D and every 50D. The ANSYS target for the full pipe is 21,744 Pa.')
+                        'Compare area-averaged static pressure across 500D and every 50D. Commercial code public data give 21,744 Pa over 500D.')
             self.note(l,'The packaged PERF13 solver uses the selected solver Python. Other solvers require an existing NodalS installation.')
         elif self.is_choi:
             self.note(l,'Choi square U-bend   •   Side 88.9 mm, radius 3.375D, 1 m inlet and 0.4 m outlet. Uses the developed three-component square-duct velocity profile at your bulk speed. Reference data stay at nominal Re 72,600.')
@@ -230,17 +230,17 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.diameter.textChanged.connect(self.update_length)
         self.method.currentIndexChanged.connect(self.change_method)
         self.mesher_python.parentWidget().setEnabled(not self.method.currentData())
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             f.setRowVisible(self.mesher_python.parentWidget(),False)
             f.labelForField(self.solver_root.parentWidget()).setText('NodalS folder for other solvers')
         l.addStretch(1)
     def update_length(self,*_):
-        if self.is_bend or self.is_vmfl:return
+        if self.is_bend or self.is_pipe_500d:return
         try:self.length.setText(format(50*positive(self.diameter.text(),'D'),'.15g'))
         except ValueError:self.length.clear()
     def source_req(self):
         self.update_length()
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             return dict(source='cylinder',structured=True,diameter=vm.D,length=vm.L,
                         solver_root=str(Path(self.solver_root.text()).expanduser().resolve()),
                         cap=integer(self.cap.text(),'Maximum tetrahedra',1,10000000))
@@ -264,7 +264,7 @@ class BenchmarkWorkspace(BenchmarkBase):
             self.mesh_info.setText('Set the first height and grading, then generate the full mirrored mesh.')
     def apply_initial_re(self):
         self.require_geometry();v=inlet_defaults(self.scan_req['diameter'],self.fields['nu'].text(),self.target_re.text());found=0
-        if self.is_vmfl:v['speed_m_s']=vm.SPEED
+        if self.is_pipe_500d:v['speed_m_s']=vm.SPEED
         for i in range(self.bc_table.rowCount()):
             if self.bc_table.cellWidget(i,1).currentData()=='inlet':
                 found+=1
@@ -276,7 +276,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.status.setText(f"{profile}   •   Bulk speed {v['speed_m_s']:.6g} m/s   •   5% turbulence intensity, length scale 0.07D")
     def sync_groups(self,*args):
         super().sync_groups(*args)
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             for i in range(self.bc_table.rowCount()):
                 for j in (2,5):
                     item=self.bc_table.item(i,j)
@@ -288,9 +288,9 @@ class BenchmarkWorkspace(BenchmarkBase):
         if self.is_bend:
             self.bc_table.horizontalHeaderItem(2).setText('Bulk speed [m/s]')
             self.note(l,'Developed square-duct velocity at the chosen bulk speed. Edit the uniform inlet k and ω as usual.' if self.is_choi else 'One-seventh inlet normalized to the specified bulk speed. Edit k and ω as usual. Use zero outlet traction.')
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             self.note(l,'Uniform plug including the rim. The velocity and outlet traction are fixed. Edit k and ω here or restore the 5% intensity and 0.07D length scale.')
-        self.button(l,'Restore VMFL003 inlet' if self.is_vmfl else 'Apply initial Re to inlet (updates speed, k and omega)',lambda:self.guard(self.apply_initial_re))
+        self.button(l,'Restore 500D pipe inlet' if self.is_pipe_500d else 'Apply initial Re to inlet (updates speed, k and omega)',lambda:self.guard(self.apply_initial_re))
     def build_mesh(self):
         super().build_mesh();l=self.pages.widget(3).widget().layout()
         # The old remesh shortcut is not appropriate for a fixed 50D benchmark.
@@ -315,7 +315,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.grid_options=QWidget()
         pane=QVBoxLayout(self.grid_options)
         pane.setContentsMargins(0,0,0,0)
-        if self.is_vmfl:pane.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        if self.is_pipe_500d:pane.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         form=self.form(pane)
         self.grid_first=self.line(form,'First normal thickness [m]','')
         self.grid_growth=self.line(form,'Wall growth ratio',1.2)
@@ -331,7 +331,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         for item in [self.grid_first,self.grid_growth,self.grid_sectors,self.grid_axial,self.cap]:
             if item is not None:
                 item.textChanged.connect(self.update_plan)
-                if self.is_vmfl:item.setMinimumHeight(40)
+                if self.is_pipe_500d:item.setMinimumHeight(40)
         self.update_mesh_controls()
 
     def change_method(self,*_):
@@ -398,7 +398,7 @@ class BenchmarkWorkspace(BenchmarkBase):
                  cap=integer(self.cap.text(),'Maximum tetrahedra',1,10000000))
         if self.grid_sectors is not None:
             req['sectors']=integer(self.grid_sectors.text(),'Circumferential divisions',16,512)
-        if self.is_vmfl:
+        if self.is_pipe_500d:
             req.update(structured=True,length=vm.L)
             vm.check_request(req)
         return req
@@ -412,7 +412,7 @@ class BenchmarkWorkspace(BenchmarkBase):
             desc=(f"{2*p['quarter_n']} × {2*p['quarter_n']} square cells" if self.is_choi else
                   f"{p['radial_rings']} wall ring{'s' if p['radial_rings']!=1 else ''} and {p['transition_rows']} transition row{'s' if p['transition_rows']!=1 else ''}")
             limit='  Above the current cap.' if n>req['cap'] else ''
-            if self.is_vmfl and p['radial_rings']==1:
+            if self.is_pipe_500d and p['radial_rings']==1:
                 limit+=' Only one wall ring fits. Reduce the first height to apply geometric growth across multiple rings.'
             if not self.is_laminar and self.thickness.text():
                 yp=float(self.target_yp.text())*req['first']/float(self.thickness.text())
@@ -474,7 +474,7 @@ class BenchmarkWorkspace(BenchmarkBase):
                 primary=(f'Estimated first height {1000*height:.4g} mm for a centroid distance of {1000*centroid:.4g} mm. '
                          f'The mirrored grid requires a first height below {1000*limit:.5g} mm.')
                 detail='Use the estimate or enter a different first height for all walls. The solver samples at the tetrahedron centroid. Verify y⁺ after solving.'
-                if self.is_vmfl:detail='The default targets y⁺ ≈ 20 in the buffer layer using Spalding’s wall law. Check the achieved y⁺ and sensitivity to the first height.'
+                if self.is_pipe_500d:detail='The default targets y⁺ ≈ 20 in the buffer layer using Spalding’s wall law. Check the achieved y⁺ and sensitivity to the first height.'
                 if self.is_choi:detail+=' This estimate uses the square duct hydraulic diameter.'
                 if self.is_bend:detail+=' Local wall shear varies around the bend.'
             elif self.is_bend:
@@ -496,12 +496,12 @@ class BenchmarkWorkspace(BenchmarkBase):
         if hasattr(self,'grid_plan'):self.update_plan()
     def prepare_data(self):
         d=super().prepare_data()
-        d['benchmark_spec']=vm.spec() if self.is_vmfl else self.model.spec() if self.is_bend else spec(self.scan_req['diameter'])
+        d['benchmark_spec']=vm.spec() if self.is_pipe_500d else self.model.spec() if self.is_bend else spec(self.scan_req['diameter'])
         return d
 
     def finish_result(self,code):
         super().finish_result(code)
-        if self.is_vmfl and self.run_dir and (self.run_dir/'moody_sections.json').is_file():
+        if self.is_pipe_500d and self.run_dir and (self.run_dir/'moody_sections.json').is_file():
             data=read(self.run_dir/'moody_sections.json')
             self.results.setPlainText(vm.summary(data)+'\n\n'+self.results.toPlainText())
 
@@ -550,7 +550,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         if not self.run_dir:raise ValueError('Solve the benchmark or open a saved benchmark run first')
         self.request_moody(self.run_dir)
     def saved_moody(self):
-        p=QFileDialog.getExistingDirectory(self,'Select saved VMFL003 result' if self.is_vmfl else 'Select saved 50D benchmark result',str(self.run_dir or self.project or Path.home()/'Downloads'))
+        p=QFileDialog.getExistingDirectory(self,'Select saved 500D pipe result' if self.is_pipe_500d else 'Select saved 50D benchmark result',str(self.run_dir or self.project or Path.home()/'Downloads'))
         if p:self.request_moody(Path(p))
     def request_moody(self,run):
         run=Path(run).resolve()
@@ -587,14 +587,14 @@ class MoodyDialog(QDialog):
         label='CONVERGED' if d['converged'] else ('INTERIM' if d.get('final_checkpoint') is False else 'NOT CONVERGED — diagnostic only')
         text=QLabel(f"{label}   |   Iteration {d['checkpoint_step']}\nRe = {d['Re']:,.0f}  |  Measured inlet bulk speed = {d['measured_Ub_m_s']:.6g} m/s  |  Reference Darcy f = {d['reference_darcy']:.7g}\nD = {d['benchmark']['diameter_m']:.6g} m  |  Smooth-pipe reference pressure gradient = {d['reference_gradient_Pa_m']:.6g} Pa/m")
         text.setWordWrap(True);l.addWidget(text)
-        is_vmfl=d['benchmark']['id']==vm.ID
-        if is_vmfl:
-            self.setWindowTitle('VMFL003 • Static pressure loss over 500D')
+        is_pipe_500d=d['benchmark']['id']==vm.ID
+        if is_pipe_500d:
+            self.setWindowTitle('Static pressure loss over 500D')
             t=d['total']
             text.setText(f"{label}   •   Iteration {d['checkpoint_step']:,}   •   Re {d['Re']:,.1f}   •   U = {d['measured_Ub_m_s']:.5g} m/s   •   Darcy f = {d['reference_darcy']:.7f} (Moody)")
             total=QLabel(f"Full pipe  0–500D     Δp = {t['dp_Pa']:,.2f} Pa\n"
                          f"Moody   {t['reference_dp_Pa']:,.2f} Pa  ({t['error_pct']:+.3f}%)      •      "
-                         f"ANSYS target   {vm.TARGET:,.0f} Pa  ({t['published_error_pct']:+.3f}%)")
+                         f"Commercial code public data   {vm.TARGET:,.0f} Pa  ({t['published_error_pct']:+.3f}%)")
             total.setStyleSheet('color:#124952;background:#e0f2ef;font-weight:600;padding:10px')
             total.setWordWrap(True)
             total.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -602,7 +602,7 @@ class MoodyDialog(QDialog):
         w=table(['Section [D]','p start [Pa]','p end [Pa]','Δp CFD [Pa]','Δp reference [Pa]','Darcy f CFD','Error [%]']);w.setRowCount(len(d['sections']));w.setMinimumHeight(300)
         for i,r in enumerate(d['sections']):
             for j,val in enumerate([f"{r['from_D']:g}–{r['to_D']:g}",*[f"{r[k]:.7g}" for k in ('p_start_Pa','p_end_Pa','dp_Pa','reference_dp_Pa','darcy')],f"{r['error_pct']:+.3f}"]):w.setItem(i,j,cell(val,False))
-        if is_vmfl:
+        if is_pipe_500d:
             w.horizontalHeaderItem(4).setText('Δp Moody [Pa]')
             w.horizontalHeaderItem(6).setText('Error [%]')
             w.horizontalHeaderItem(6).setToolTip('Signed difference relative to the smooth Moody pressure drop')
@@ -621,7 +621,7 @@ class MoodyDialog(QDialog):
                 w.item(0,j).setFont(font)
             if embedded:
                 text.setText(f"Re {d['Re']:,.1f}   •   U = {d['measured_Ub_m_s']:.5g} m/s   •   Darcy f = {d['reference_darcy']:.7f} (Moody)")
-        l.addWidget(w,5 if is_vmfl else 2)
+        l.addWidget(w,5 if is_pipe_500d else 2)
         info=QPlainTextEdit();info.setReadOnly(True);yp=d.get('reported_centroid_yplus');info.setPlainText(('Reported mean centroid y+: '+(f'{yp:.4g}' if yp is not None else 'not available')+'\n')+d['pressure_note']+'\n'+d['reference_note']+'\n'+'\n'.join('WARNING: '+q for q in d['warnings']));l.addWidget(info,1)
         row=QHBoxLayout();l.addLayout(row)
         for title,path in [('Open section CSV',run/'moody_sections.csv'),('Open pressure station CSV',run/'moody_stations.csv'),('Open result folder',run)]:

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""VMFL030 bend benchmark. Run as a worker, separate from Qt."""
+"""Enayet bend benchmark. Run as a worker, separate from Qt."""
 from pathlib import Path
 import sys,os,json,math
 import numpy as np
 from .unified_core import configure,group_faces,read,write,audit_mesh
-from .vmfl003 import resident_mesh
+from .pipe_500d import resident_mesh
 from .enayet_grid import structured,gmsh_mesh,geometry
 from .solver_adapter import write_mesh_vtu
-ID='enayet_vmfl030'
+ID='enayet_bend_90'
 NU=2.3256e-5
 U=43000*NU
 f=.022
@@ -18,7 +18,18 @@ DEFAULT=dict(method='structured',height=4*50*VIS/math.cos(math.pi/12),circ=12,ra
 RUN=dict(gpu=1,threads=16,outer=2500,checkpoint=50,vtu=500,tau_floor_s=1e-12,integrated_budget=False,outer_tol=1e-5,global_tol=1e-3)
 def build(folder,r):
     if not 0<r['height']<.5:raise ValueError('Use a wall height below 0.5 m')
-    X,E,F,extra=(structured(r) if r['method']=='structured' else gmsh_mesh(r,folder))
+    quads=None
+    if r['method']=='ogrid':
+        from .enayet_ogrid import ogrid,parent_hexes
+        X,E,F,extra,quads=ogrid(r)
+    elif r['method']=='hybrid':
+        from .enayet_hybrid import hybrid
+        X,E,F,extra=hybrid(r)
+    elif r['method']=='structured':
+        X,E,F,extra=structured(r)
+    elif r['method']=='gmsh':
+        X,E,F,extra=gmsh_mesh(r,folder)
+    else:raise ValueError('Unknown Enayet mesh method')
     E,F,audit=audit_mesh(X,E,F)
     if abs(audit['volume_m3']/(math.pi/4*(20+2.8*math.pi/2))-1)>.12:raise ValueError('Excessive geometry error. Refine the surface.')
     a,radius=geometry(X)
@@ -38,17 +49,33 @@ def build(folder,r):
     audit.update(extra,load=float(np.linalg.norm(load)),bcs=bcs,options=r)
     audit['estimated_yplus']=(np.array(audit['faces']['wall']['centroid_distance_m'])/VIS).tolist()
     np.savez(folder/'mesh.npz',**m)
-    write_mesh_vtu(folder/'mesh.vtu',X,E)
+    write_mesh_vtu(folder/'mesh.vtu',X,E,structured_count=extra.get('structured_tets'))
+    if quads is not None:
+        steps=r['o_up']+r['o_bend']+r['o_down']
+        H=parent_hexes(quads,len(X)//(steps+1),steps)
+        write_mesh_vtu(folder/'parent_hex.vtu',X,H,hexahedra=True)
+        print(f"O-grid · {len(H):,} parent hexes · 6 tets each · growth from wall {extra['growth_wall_to_core'][0]:.3f} to {extra['growth_wall_to_core'][1]:.3f}",flush=True)
     write(folder/'mesh.json',audit)
     print(f"{len(E):,} tetrahedra, {len(X):,} nodes, minimum quality {audit['min_quality']:.4g}",flush=True)
-    preview(folder,X,E,m['inlet_faces'])
-def preview(folder,X,E,F):
+    if r['method']=='hybrid':
+        from .enayet_hybrid import preview_hybrid
+        preview_hybrid(folder,X,E,extra['structured_tets'],r)
+    else:preview(folder,X,E,m['inlet_faces'],quads)
+def preview(folder,X,E,F,quads=None):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
-    fig,(ax,bx)=plt.subplots(1,2,figsize=(11,5),width_ratios=(1,1.3))
-    ax.triplot(X[:,1],X[:,2],F,lw=.46,c='#255976');ax.set_title('Inlet cross-section')
+    if quads is not None:
+        fig,(parent,ax,bx)=plt.subplots(1,3,figsize=(15,5),width_ratios=(1,1,1.08))
+        edges=X[quads[:,[0,1,2,3,0]],1:]
+        parent.add_collection(LineCollection(edges,linewidths=.75,colors='#255976'))
+        parent.set(xlim=(-.52,.52),ylim=(-.52,.52),aspect='equal')
+        parent.set_axis_off()
+        parent.set_title('Square core and graded O-grid')
+    else:
+        fig,(ax,bx)=plt.subplots(1,2,figsize=(11,5),width_ratios=(1,1.3))
+    ax.triplot(X[:,1],X[:,2],F,lw=.46,c='#255976');ax.set_title('Inlet after tet split' if quads is not None else 'Inlet cross-section')
     # Intersect actual tetrahedra with the plane of the bend
     z=X[:,2];sel=(z[E].min(1)<=0)&(z[E].max(1)>=0)
     edges=np.array([[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]])
@@ -89,7 +116,13 @@ if __name__=='__main__':
         from .enayet_report import report
         report(folder)
     else:
-        s=read(folder/'settings.json');cfg=prepare(folder,s)
+        s=read(folder/'settings.json')
+        if s.get('engine')=='bf3p0':
+            from .enayet_bf3 import run
+            if mode not in ('check','solve'):raise ValueError('Unknown solver action')
+            run(folder,s,mode=='check')
+            sys.exit(0)
+        cfg=prepare(folder,s)
         engine=Path(__file__).resolve().parents[1]/'enayet_engine'
         os.environ['PYTHONPATH']=os.pathsep.join([str(engine),str(engine.parent),os.environ.get('PYTHONPATH','')])
         os.chdir(engine)

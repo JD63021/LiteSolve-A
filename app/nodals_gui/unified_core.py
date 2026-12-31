@@ -11,7 +11,22 @@ MODES={'segregated':('simple','simple','full',False), 'simple_lower':('fgmres','
 MODES.update(mpi_simple=('simple','simple','full',False),perf13_simple=('simple','simple','full',False),resident_simple=('simple','simple','full',False),resident_coupled=('fgmres','simple','full',False))
 DEFAULT=dict(tau_floor_s=1e-12,physics='laminar',scheme='steady',mode='simple_full',wall='dcc',backend='gpu',gpu=1,threads=16,density=1.,nu=.01,outer=800,outer_tol=1e-5,global_tol=1e-3,fg_tol=1e-3,fg_cap=240,restart=24,smoother='l1jacobi',fast_smoother='point',relax=.7,dt=5.,end=50.,picard_tol=1e-4,picard_cap=25,report=5,vtu=10,pcd_tol=1e-7)
 
-def read(p):return json.loads(Path(p).read_text())
+def read(p):
+    data=json.loads(Path(p).read_text())
+    # Older case files used numbered verification IDs. Map those only in
+    # memory. Geometry, pressure and fluid checks still apply when reopened.
+    if isinstance(data,dict) and isinstance(data.get('benchmark_spec'),dict):
+        spec=data['benchmark_spec']
+        key=str(spec.get('id',''))
+        if re.fullmatch(r'[a-z]{4}003_pipe_500D',key) and spec.get('length_D')==500:
+            from . import pipe_500d
+            spec['id']=pipe_500d.ID
+            if str(spec.get('source','')).startswith('https://'):
+                spec['source']=pipe_500d.SOURCE
+        elif re.fullmatch(r'enayet_[a-z]{4}030',key) and spec.get('Re')==43000 and isinstance(spec.get('mesh'),dict):
+            spec['id']='enayet_bend_90'
+    return data
+
 def write(p,d):Path(p).write_text(json.dumps(d,indent=2,allow_nan=False)+'\n')
 def positive(x,label):
     v=float(x)

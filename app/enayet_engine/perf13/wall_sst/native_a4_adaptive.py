@@ -239,7 +239,7 @@ class Native:
   return values
  def configure_perf5(self,cfg):
   self._pipe_inlet_l2=0.
-  if (cfg.get('benchmark_spec') or {}).get('id') in ('smooth_pipe_50D','enayet_vmfl030'):
+  if (cfg.get('benchmark_spec') or {}).get('id') in ('smooth_pipe_50D','enayet_bend_90'):
    self._pipe_inlet_l2=float(cfg['benchmark_continuity_scale'])/(float(cfg['perf13_speed_m_s'])*float(cfg['perf13_length_m'])**2)
    if not np.isfinite(self._pipe_inlet_l2) or self._pipe_inlet_l2<=0:
     raise RuntimeError('Invalid PERF5 inlet reference')

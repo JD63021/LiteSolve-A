@@ -80,13 +80,13 @@ python3 tools/enable_sudo_assembled.py --solver-root "$HOME/NodalS_UNIFIED_STAGE
 
 The script checks the old adapter against the beta version, saves a backup and updates only `unified/ports_normal.py` in the chosen solver. Use the same command with `--restore` to undo it. It supports upgrades from the beta and Sudo versions. Fresh installations from this source already include both profiles. Case preparation rejects a missing assembled inlet adapter before solving.
 
-## Enayet 90° bend, VMFL030
+## Enayet 90° bend
 
-Open the [Enayet guide](enayet.md) for wall height, core refinement, inlet transfer and 75° comparisons against measured and Fluent profiles.
+Open the [Enayet guide](enayet.md) for wall height, core refinement, inlet transfer and 75° comparisons against the Enayet measurements and commercial code public data.
 
-## VMFL003, 500D
+## Turbulent pipe (500D)
 
-[Open the VMFL003 guide](vmfl003.md) for the graded O-grid, 50 m/s plug inlet, physical τ floor, and full-length and 50D checks against Moody. The full-length report also uses the published ANSYS target.
+[Open the 500D pipe guide](pipe_500d.md) for the graded O-grid, 50 m/s plug inlet, physical τ floor, and full-length and 50D checks against Moody. The full-length report also uses a 21,744 Pa target from commercial code public data.
 
 ## Turbulent pipe, 50D
 

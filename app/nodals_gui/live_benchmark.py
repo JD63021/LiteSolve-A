@@ -11,7 +11,7 @@ import tempfile
 import numpy as np
 
 from .unified_core import read,write
-from .unified_benchmark import LAMINAR_ID,PIPE_ID,VMFL_ID,SUDO_ID,CHOI_ID,AHMED_ID,STEP_IDS
+from .unified_benchmark import LAMINAR_ID,PIPE_ID,PIPE_500D_ID,SUDO_ID,CHOI_ID,AHMED_ID,STEP_IDS
 
 
 def stamp(stat):
@@ -55,11 +55,11 @@ def snapshot(run,kind):
     """Keep the published file descriptor open through all lazy NPZ reads."""
     run=Path(run).expanduser().resolve()
     cfg=read(run/'case.json')
-    if kind not in (LAMINAR_ID,PIPE_ID,VMFL_ID,SUDO_ID,CHOI_ID,AHMED_ID,*STEP_IDS) or cfg.get('benchmark_spec',{}).get('id')!=kind:
+    if kind not in (LAMINAR_ID,PIPE_ID,PIPE_500D_ID,SUDO_ID,CHOI_ID,AHMED_ID,*STEP_IDS) or cfg.get('benchmark_spec',{}).get('id')!=kind:
         raise ValueError('Choose the matching LiteSolve-A benchmark run directory')
     if kind==LAMINAR_ID:
         from . import poiseuille as backend
-    elif kind in (PIPE_ID,VMFL_ID):
+    elif kind in (PIPE_ID,PIPE_500D_ID):
         from . import unified_benchmark as backend
     elif kind in STEP_IDS:
         from . import step_report as backend
@@ -78,7 +78,7 @@ def snapshot(run,kind):
         # No solver writes in place, but reject any unexpected non-atomic write.
         if stamp(os.fstat(handle.fileno()))!=sig[0]:
             raise ValueError('Checkpoint changed in place. Try the next saved field.')
-    if kind in (PIPE_ID,VMFL_ID,LAMINAR_ID):
+    if kind in (PIPE_ID,PIPE_500D_ID,LAMINAR_ID):
         output['run']=str(run)
         output=(output,)
     data=output[0]
@@ -120,6 +120,6 @@ if __name__=='__main__':
         os.nice(5)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run',type=Path)
-    parser.add_argument('kind',choices=(LAMINAR_ID,PIPE_ID,VMFL_ID,SUDO_ID,CHOI_ID,AHMED_ID,*STEP_IDS))
+    parser.add_argument('kind',choices=(LAMINAR_ID,PIPE_ID,PIPE_500D_ID,SUDO_ID,CHOI_ID,AHMED_ID,*STEP_IDS))
     args=parser.parse_args()
     print('LIVE_BENCHMARK '+json.dumps(snapshot(args.run,args.kind)),flush=True)

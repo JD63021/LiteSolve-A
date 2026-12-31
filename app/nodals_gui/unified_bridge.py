@@ -8,11 +8,11 @@ from .unified_surface import face_snapshot,validate_original,group_arrays,PREFIX
 
 def prepare(root,project):
     root=Path(root).resolve();project=Path(project).resolve();req=read(project/'prepare.json');s=req['settings']
-    from . import vmfl003 as vm
+    from . import pipe_500d as vm
     is_vm=req.get('benchmark_spec',{}).get('id')==vm.ID
     standalone=is_vm and s['mode']=='perf13_simple'
     mpi=s.get('mode')=='mpi_simple'
-    if mpi and is_vm:raise ValueError('VMFL003 requires the pipe workspace solver settings')
+    if mpi and is_vm:raise ValueError('The 500D pipe requires the pipe workspace solver settings')
     if mpi:
         from cpu_mpi.benchmark_mesh import build_mesh
         base={}

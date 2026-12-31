@@ -1,6 +1,20 @@
-# Enayet 90° bend, VMFL030
+# Enayet 90° bend
 
-Launch on Ubuntu with `bash run_enayet.sh`. You can also open Benchmarking → RANS benchmarks → Enayet. This build bundles both PERF10 and PERF13 in app/enayet_engine. The pressure-gradient experiment is disabled. The other LiteSolve workflows keep the original engine.
+Launch on Ubuntu with `bash run_enayet.sh`. You can also open Benchmarking → RANS benchmarks → Enayet. This build bundles PERF10 and PERF13 in app/enayet_engine and a separate P1+BF3/P0 solver in app/bf3p0. The pressure-gradient experiment is disabled. The other LiteSolve workflows keep the original engine.
+
+## P1+BF3/P0 with monolithic FGMRES
+
+Choose **P1+BF3/P0** on the Solver tab or use `bash run_enayet_bf3.sh`. For an existing EnayetOGrid build run this from the Linux checkout.
+
+```bash
+LITESOLVE_BF3_ROOT="$HOME/Downloads/EnayetOGrid/app/bf3p0" bash run_enayet_bf3.sh
+```
+
+A fresh install needs [one explicit build](../app/bf3p0/README.md) for the GPU solve and checkpoint reader. **Validate without GPU** can convert the selected mesh and check the inlet, tetrahedra, face degrees of freedom and solver settings before that build. The working directory contains a separate check folder. Running a case never triggers a BF3 build.
+
+This option uses a 1/7 power-law inlet, k–ω SST, a Vanka preconditioner with global Schur pressure correction, and no SUPG on momentum, k or ω. Choose sampling separately for momentum and ω. The defaults evaluate both at the owner tetrahedron centroid. One-point sampling uses a wall-normal ray with either a specified distance in millimetres or the centroid height. The minimum τ and integrated production and destruction controls apply only to the k–τ solvers.
+
+The 75° profile uses the vertex field and all four BF3 face contributions in each sampled tetrahedron. Reported y⁺ comes from the preceding wall fit. Keep the case, topology cache, and matching state and wall snapshots together to reopen a saved run.
 
 ## Use the developed pipe inlet
 
@@ -37,6 +51,10 @@ Run `bash tests/check_enayet_pd.sh` from the application directory for a CPU che
 
 ## Mesh
 
+- **O-grid** sweeps a square core with graded rings and splits each hexahedron into six tetrahedra. **View hexes** opens the parent grid for inspection. The solver uses the tetrahedra.
+- **Hybrid** keeps the 5D inlet, wall ring and downstream tail structured. Choose bend only, bend plus 3.75D (25% of the outlet), or bend plus 7.5D (50%). The grid fixes the two join locations across all three choices. Keep the square core to refine an annulus, or clear it to fill the interior up to the wall ring.
+- Use a Delaunay target of 0.060 m and reduce it to 0.045 m to refine the selected volume. The default target near the fixed faces is 0.100 m with a 0.60 m axial transition and a 0.08 m radial transition. Gmsh uses Netgen optimization when available and Relocate3D otherwise. The mesh audit checks the interface triangles, orientation, volume and exterior patches. Color mesh.vtu by Delaunay to see the two regions. Changing the outlet extent also regenerates the bend interior. Reuse one mesh for comparisons across solvers.
+
 - Use **First radial height** in metres or enter a centroid y⁺ and press **Set height**. The estimate uses smooth-pipe Colebrook at Re 43,000. The solver measures the actual y⁺ from wall shear.
 - The default full-domain grid reproduces the 8,748-tet mesh. One radial wall layer and four interior layers use 12 circumferential divisions, then 6, 12 and 9 longitudinal intervals. The code verifies reflection of the entire connectivity across the bend midplane. With height fixed, change interior layers to refine radially. The other widths are determined by a geometric series. The estimate permits the wall tet centroid to lie at one quarter of the local projected height.
 - **Gmsh 5** uses a full 3D Delaunay fill with a radial size field and the BoundaryLayer plugin. Gmsh inserts the specified wall layers, then the mesher splits hybrid parents into conforming tetrahedra. This mesh does not impose mirror symmetry. Try first height 0.05 m, one layer, surface h 0.16 m and core h 0.18 m. Keep the wall inputs and reduce core h to 0.10 m. This regenerates the mesh, so surface triangles can change slightly. Mesh size is a target. Compare actual centroid distances in mesh.json. The cell limit is checked after Gmsh generation, so refine in stages.
@@ -44,10 +62,10 @@ Run `bash tests/check_enayet_pd.sh` from the application directory for a CPU che
 
 ## Solver and output
 
-Use the same solver and mesher Python installations as LiteSolve. Check Paths if detection fails. Gmsh meshing needs Gmsh 5 with plugin.setNumbers, NumPy, SciPy and Matplotlib. GPU execution uses the bundled source and requires nvcc, g++, NumPy, SciPy and Numba. The launcher selects the physical GPU by the index in Solver. Run without setting CUDA_VISIBLE_DEVICES. Select **Validate without GPU** to check the case and mesh.
+Use the same solver and mesher Python installations as LiteSolve. Check Paths if detection fails. Use Gmsh 5, NumPy, SciPy and Matplotlib for Delaunay meshing. The wall-layer plugin requires plugin.setNumbers. The hybrid option uses the existing O-grid wall layer. GPU execution uses the bundled source and requires nvcc, g++, NumPy, SciPy and Numba. The launcher selects the physical GPU by the index in Solver. Run without setting CUDA_VISIBLE_DEVICES. Select **Validate without GPU** to check the case and mesh.
 
-The diameter is 1 m, Rc/D is 2.8, with 5D upstream and 15D downstream. The 1/7 inlet is normalized by discrete flux. Bulk speed is 1.000008 m/s. Kinematic viscosity is 2.3256e−5 m²/s. Minimum τ defaults to 1e−12 s. Choose original k–τ SST or the experimental two-layer k production and destruction treatment. The latter replaces the k source and sink only for single-wall-face owner tetrahedra. It keeps the original τ equation and centroid Spalding wall law. This is a separate model from Fluent's RNG k–ε.
+The diameter is 1 m, Rc/D is 2.8, with 5D upstream and 15D downstream. The 1/7 inlet is normalized by discrete flux. Bulk speed is 1.000008 m/s. Kinematic viscosity is 2.3256e−5 m²/s. For PERF10 and PERF13, minimum τ defaults to 1e−12 s. Choose original k–τ SST or the experimental two-layer k production and destruction treatment. The latter replaces the k source and sink only for single-wall-face owner tetrahedra. It keeps the original τ equation and centroid Spalding wall law. The commercial code public data use RNG k–ε.
 
-Follow checkpoints to compare speed magnitude at the 75° midplane diameter with the 12 interior Enayet markers and the digitized Fluent VMFL030 curve. Each latest run contains Enayet75.png, markers75.csv, profile75.csv, summary75.csv and the original solver files. Use Saved run to reopen a directory containing case.json and checkpoint.npz. The sampler evaluates the actual tetrahedra and the BF3 face bubble correction. Samples outside a faceted wall are left blank. Recovery means speed at 0.8501D minus speed at 0.6988D measured from the outer wall. INTERIM and UNCONVERGED results are diagnostic only.
+Follow checkpoints to compare speed magnitude at the 75° midplane diameter with the 12 interior Enayet markers and the digitized curve from commercial code public data. Each latest run contains Enayet75.png, markers75.csv, profile75.csv, summary75.csv and the original solver files. For PERF10 or PERF13, use Saved run to reopen a directory containing case.json and checkpoint.npz. The sampler evaluates the actual tetrahedra and the BF3 face bubble correction. Samples outside a faceted wall are left blank. Recovery means speed at 0.8501D minus speed at 0.6988D measured from the outer wall. INTERIM and UNCONVERGED results are diagnostic only.
 
-The experimental markers and Fluent data are approximate digitizations retained from the earlier TetEnayet and EnayetPG comparisons. VMFL030 is documented at https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/fbu_vm/Hlp_VMFL030.html.
+Both reference series are approximate digitizations. The experimental markers come from Enayet et al. The comparison curve comes from commercial code public data. Neither series is a LiteSolve-A result.

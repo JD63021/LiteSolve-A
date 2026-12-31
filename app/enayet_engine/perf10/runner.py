@@ -32,7 +32,7 @@ def configure(c,threads=16,check_mesh=True):
         raise ValueError('Choose 1 to 256 threads')
     if (c.get('resident_engine'),c.get('flow_solver'))!=('perf10','simple') or c.get('perf11_fp32'):
         raise ValueError('Prepare a PERF10 SIMPLE case')
-    if c.get('benchmark_spec',{}).get('id')!='enayet_vmfl030' or c.get('pg_mode','off')!='off':
+    if c.get('benchmark_spec',{}).get('id')!='enayet_bend_90' or c.get('pg_mode','off')!='off':
         raise ValueError('PERF10 Enayet requires centroid Spalding without pressure correction')
     if type(c.get('integrated_budget',False)) is not bool or c.get('wf_alpha',0)!=0:
         raise ValueError('Choose original or integrated k production and destruction without blending')

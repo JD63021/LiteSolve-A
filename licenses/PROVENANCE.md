@@ -18,3 +18,7 @@ Gmsh, PySide6, VTK, ParaView, CUDA and other external dependencies are installed
 ## Enayet PERF10 integration
 
 The bundled PERF10 sources in app/enayet_engine/perf10 were adapted from the LiteSolve-A Windows distribution of the pinned NodalS GPU engine above. The resident adapter and audit changes use JD63021/LiteSolve-A revision 79492af6aae64a45cb7e186e5627090bb37b6946. This Linux port uses shared objects, isolated nvcc builds, distinct CUDA synchronization names, the LiteSolve τ floor, and the Enayet checkpoint and validation interfaces. No compiled binaries are bundled.
+
+## Enayet coupled solver
+
+The NodalS tetrahedral SST sources, case template and Python driver under `app/bf3p0` come from the EnayetOGrid source distribution. The upstream [Apache 2.0 license](../app/bf3p0/LICENSE) is included. The case template is adapted to the Enayet geometry and inlet, and the build script also builds the checkpoint reader. The GUI integration and checkpoint reader are GPL-3.0-or-later. The digitized experimental markers and the commercial code public data are separate comparison series, as described in the [Enayet guide](../docs/enayet.md).
