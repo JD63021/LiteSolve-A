@@ -123,7 +123,11 @@ def compute(mesh,cp,cfg,result):
               field='Physical DCC' if cells is not None else 'P1 + BF3 on mesh edges',
               warnings=warnings,scores=scores,reference_speed_m_s=UB,
               references='Approximate Choi et al. measurements and Azore CFD curves digitized from Azore Figs. 4–8. No extrapolation.')
-    if 'p' in cp:
+    if cfg.get('resident_engine')=='brp0':
+        from brp0.fields import cap_pressures
+        data['field']='BR/P0 on mesh edges'
+        data.update(cap_pressures(mesh,cp,cfg['density']))
+    elif 'p' in cp:
         p=np.asarray(cp['p'],float).reshape(-1)
         if len(p)!=len(X) or not np.isfinite(p).all():raise ValueError('Invalid checkpoint pressure')
         data.update(pressures(mesh,X,u,p,cfg['density']))

@@ -2,13 +2,17 @@
 
 An open-source CFD workbench built around NodalS-lite. LiteSolve-A provides an editable stepwise workflow, an expert interface, a benchmarking workspace and a separate adaptive mesh-study workspace.
 
+## GPU BR/P0 with k–τ SST
+
+Launch with `ARCH=sm_86 bash launch.sh`. Select **GPU BR/P0** in Stepwise or Expert under **Physics & solver**, or in **Benchmarking → RANS benchmarks**. Each inlet can have its own speed, k and ω. Each outlet can have its own traction pressure. Run `ARCH=sm_86 bash run_br_ports.sh --gpu 0 --threads 16` for a small pressure-split check. See the [BR/P0 guide](docs/brp0.md) for installation, benchmarks, controls and verification scope.
+
 ## Enayet 90° bend
 
 The Enayet launch defaults to invariant PERF10 SIMPLE with Original SST and a 1/7 power-law inlet. Integrated production and destruction remains selectable. The Solver tab accepts a Pipe43000 comparison/sections.npz for an interpolated 400D inlet. Use `bash run_enayet.sh --tets 915151` to select a unique saved Gmsh mesh of that size. Both PERF10 and PERF13 retain Original SST as a selectable baseline.
 
 Run `bash run_enayet.sh` to open the [Enayet bend workspace](docs/enayet.md) with structured, Gmsh 5, square-core O-grid and hybrid meshes. The hybrid option can extend Delaunay refinement through 25% or 50% of the downstream pipe.
 
-Use `bash run_enayet_bf3.sh` for **P1+BF3/P0** with monolithic FGMRES, global Schur correction and k–ω SST. [Reuse an existing BF3 build or build it once](app/bf3p0/README.md). The GUI never compiles this solver. All three Enayet solver choices share the mesh controls and live 75° comparison against Enayet measurements and commercial code public data.
+Use `bash run_enayet_bf3.sh` for **P1+BF3/P0** with monolithic FGMRES, global Schur correction and k–ω SST. [Reuse an existing BF3 build or build it once](app/bf3p0/README.md). The GUI never compiles this solver. All four Enayet solver choices share the mesh controls and live 75° comparison against Enayet measurements and commercial code public data.
 
 ## Turbulent pipe (500D)
 

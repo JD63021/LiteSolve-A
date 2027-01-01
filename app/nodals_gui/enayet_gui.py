@@ -91,6 +91,7 @@ class EnayetWorkspace(QWidget):
         self.engine=QComboBox()
         self.engine.addItem('PERF10 SIMPLE  •  Invariant  •  FP64 fields','perf10')
         self.engine.addItem('PERF13 SIMPLE  •  Legacy  •  FP32 fields','perf13')
+        self.engine.addItem('BR/P0  •  k–τ SST  •  FGMRES + Vanka + AMG','brp0')
         self.engine.addItem('P1+BF3/P0  •  Monolithic FGMRES  •  Schur','bf3p0')
         solve.addWidget(self.engine)
         self.model=QComboBox();self.model.addItems(['Original SST','Integrated production + destruction']);self.model.setCurrentIndex(0);solve.addWidget(self.model)
@@ -130,9 +131,14 @@ class EnayetWorkspace(QWidget):
         form=self.commonForm=self.form(solve)
         for key,title in dict(tau_floor_s='Minimum τ [s]',gpu='GPU index',threads='CPU threads',outer='Maximum iterations',checkpoint='Checkpoint interval',vtu='VTU interval',outer_tol='Update tolerance',global_tol='Global tolerance').items():
             self.input(form,key,title,RUN[key])
+        self.input(form,'br_max','BR FGMRES limit (multiple of 6)',36)
+        self.input(form,'br_refresh','BR AMG refresh interval',2)
         self.engine.currentIndexChanged.connect(self.engine_changed)
         self.engine_changed()
-        if os.getenv('LITESOLVE_ENAYET_BF3')=='1':
+        if os.getenv('LITESOLVE_ENAYET_BR')=='1':
+            self.engine.setCurrentIndex(self.engine.findData('brp0'))
+            self.fields['gpu'].setText('0')
+        elif os.getenv('LITESOLVE_ENAYET_BF3')=='1':
             self.engine.setCurrentIndex(self.engine.findData('bf3p0'))
             self.fields['outer'].setText('500')
             self.fields['checkpoint'].setText('25')
@@ -335,14 +341,19 @@ class EnayetWorkspace(QWidget):
             self.bfForm.setRowVisible(self.fields[key+'_mm'],cb.currentData()=='point')
     def engine_changed(self,*args):
         coupled=self.engine.currentData()=='bf3p0'
+        br=self.engine.currentData()=='brp0'
         self.bfBox.setVisible(coupled)
-        self.banner.setText('CUDA   •   k–ω SST   •   Vanka + global Schur PMIS AMG' if coupled else 'GPU resident SIMPLE   •   k–τ SST   •   PMIS AMG')
+        for k in ('br_max','br_refresh'):self.commonForm.setRowVisible(self.fields[k],br)
+        self.banner.setText('GPU BR/P0   •   k–τ SST   •   Vanka + Schur AMG' if br else 'CUDA   •   k–ω SST   •   Vanka + global Schur PMIS AMG' if coupled else 'GPU resident SIMPLE   •   k–τ SST   •   PMIS AMG')
         for k in ('tau_floor_s','outer_tol','global_tol'):self.commonForm.setRowVisible(self.fields[k],not coupled)
-        for w in (self.model,self.pipeBox,self.pipe_note):w.setVisible(not coupled)
+        for w in (self.model,self.pipeBox,self.pipe_note):w.setVisible(not coupled and not br)
         self.inlet.setItemText(0,'1/7 power law · native k and ω' if coupled else '1/7 power law · uniform k and τ')
         invariant=self.engine.currentData()=='perf10'
         if not invariant:self.inlet.setCurrentIndex(0)
         self.inlet.setEnabled(invariant)
+        if br:
+            self.engineNote.setText('One normal bubble per face. Centroid Spalding wall law and a 1/7 power inlet. AMG refreshes every update for the first five. The first solve builds the CUDA solver.')
+            return
         if coupled:
             self.engineNote.setText('All four meshes supported. Validate without CUDA. Solve uses a prebuilt BF3 executable. SUPG off for momentum, k and ω. One point per wall-normal ray or the owner tetrahedron centroid. Fixed distances are in mm. Start coarse.')
             return
@@ -366,13 +377,17 @@ class EnayetWorkspace(QWidget):
             if not (s['fg_rtol']<1 and s['fg_restart']<=s['fg_max']):raise ValueError('Check FGMRES tolerance and restart length.')
         else:s={k:self.val(k) for k in RUN if k!='integrated_budget'}
         s['engine']=self.engine.currentData()
+        if s['engine']=='brp0':
+            s['fg_cap']=integer(self.fields['br_max'].text(),'BR FGMRES limit',6,126)
+            if s['fg_cap']%6:raise ValueError('Choose a multiple of 6 for the BR FGMRES limit.')
+            s['br_refresh']=integer(self.fields['br_refresh'].text(),'BR AMG refresh interval',1,1000000)
         s['inlet_kind']=self.inlet.currentData()
         if s['inlet_kind']!='power':
             if not self.pipe_hash:raise ValueError('Choose a valid Pipe43000 section first.')
             s.update(pipe_path=self.pipe.text(),pipe_hash=self.pipe_hash)
-        s['integrated_budget']=not coupled and bool(self.model.currentIndex());write(self.folder/'settings.json',s)
+        s['integrated_budget']=s['engine']!='brp0' and not coupled and bool(self.model.currentIndex());write(self.folder/'settings.json',s)
         if mode=='solve':
-            self.run_pattern='solution_bf3p0_fgmres_*' if coupled else 'solution_'+s['engine']+'_simple_*'
+            self.run_pattern='solution_brp0_fgmres_*' if s['engine']=='brp0' else 'solution_bf3p0_fgmres_*' if coupled else 'solution_'+s['engine']+'_simple_*'
             self.old=set(self.folder.glob(self.run_pattern))
             self.run_dir=None;self.last=None;self.auto.setChecked(True);self.score.clear();self.chart.pic=None;self.chart.setText('Waiting for first checkpoint.')
         self.launch(mode,self.folder,str(self.path('solver')))

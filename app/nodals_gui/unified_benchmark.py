@@ -178,15 +178,19 @@ class Sections:
     Vertex/edge degeneracy handled by retaining coincident intersections, whose
     zero-area triangles contribute zero. Operates on arbitrary linear tet meshes.
     """
-    def __init__(self,X,E,p,D):
+    def __init__(self,X,E,p,D,cellwise=False):
+        self.cellwise=cellwise
         self.X=np.asarray(X,float);self.E=np.asarray(E);self.p=np.asarray(p,float).reshape(-1);self.D=positive(D,'D')
-        if self.X.ndim!=2 or self.X.shape[1]!=3 or self.E.ndim!=2 or self.E.shape[1]!=4 or self.E.dtype.kind not in 'iu' or not len(self.E) or self.E.min()<0 or self.E.max()>=len(self.X) or len(self.p)!=len(self.X) or not np.isfinite(self.X).all() or not np.isfinite(self.p).all():raise ValueError('Invalid section mesh or pressure')
+        if self.X.ndim!=2 or self.X.shape[1]!=3 or self.E.ndim!=2 or self.E.shape[1]!=4 or self.E.dtype.kind not in 'iu' or not len(self.E) or self.E.min()<0 or self.E.max()>=len(self.X) or len(self.p)!=(len(self.E) if cellwise else len(self.X)) or not np.isfinite(self.X).all() or not np.isfinite(self.p).all():raise ValueError('Invalid section mesh or pressure')
         z=self.X[self.E,2];self.zmin=z.min(1);self.zmax=z.max(1)
         self.eps=64*np.finfo(float).eps*max(self.D,float(np.max(abs(self.X[:,2]))))
     def at(self,z,chunk=32768):
-        z=float(z);ids=np.flatnonzero((self.zmin<=z+self.eps)&(self.zmax>z+self.eps));area=0.;integ=0.;ncut=0
+        z=float(z)
+        end=self.cellwise and abs(z-self.zmax.max())<=self.eps
+        ids=np.flatnonzero((self.zmin<z-self.eps)&(self.zmax>=z-self.eps) if end else (self.zmin<=z+self.eps)&(self.zmax>z+self.eps));area=0.;integ=0.;ncut=0
         for start in range(0,len(ids),chunk):
-            e=self.E[ids[start:start+chunk]];x=self.X[e];p=self.p[e];dz=x[:,:,2]-z;dz[np.abs(dz)<=self.eps]=0.
+            e=self.E[ids[start:start+chunk]];x=self.X[e];p=np.broadcast_to(self.p[ids[start:start+chunk],None],e.shape) if self.cellwise else self.p[e];dz=x[:,:,2]-z;dz[np.abs(dz)<=self.eps]=0.
+            if end:dz=-dz
             a,b=EDGES.T;da,db=dz[:,a],dz[:,b];ok=(da>0)!=(db>0);den=db-da;t=np.divide(-da,den,out=np.zeros_like(da),where=ok)
             xy=x[:,a,:2]+t[:,:,None]*(x[:,b,:2]-x[:,a,:2]);v=p[:,a]+t*(p[:,b]-p[:,a]);n=ok.sum(1)
             if np.any(n<3):raise ValueError('Invalid section intersection')
@@ -207,8 +211,13 @@ def compute(mesh,cp,cfg,result=None,*,laminar=False):
         g=dict(Re=re,darcy=64/re)
     else:g=guidance(D,nu,Ub)
     ref=g['darcy'];dyn=.5*rho*Ub**2
-    pressure=rho*np.asarray(cp['p'],float)
-    if b['id']==vm.ID:
+    br=cfg.get('resident_engine')=='brp0'
+    pressure=rho*np.asarray(cp['p_cell' if br else 'p'],float)
+    if br:
+        if b['id']==vm.ID:vm.check_plug(mesh,cp['u'])
+        sec=Sections(mesh['X'],mesh['E'],pressure,D,cellwise=True)
+        stations={x:sec.at(x*D) for x in {q for w in b['windows_D'] for q in w}}
+    elif b['id']==vm.ID:
         vm.check_plug(mesh,cp['u'])
         stations=vm.stations(mesh,pressure)
     else:
@@ -230,6 +239,7 @@ def compute(mesh,cp,cfg,result=None,*,laminar=False):
     data=dict(version=1,benchmark=b,converged=converged,checkpoint_step=int(cp['it']),density_kg_m3=rho,nu_m2_s=nu,requested_Ub_m_s=U,measured_Ub_m_s=Ub,inlet_area_m2=A,inlet_flow_m3_s=Q,Re=g['Re'],reference_darcy=ref,reference_gradient_Pa_m=ref*dyn/D,estimated_wall_height=g,reported_centroid_yplus=yp,stations=[stations[k] for k in sorted(stations)],sections=rows,warnings=warnings,pressure_note='Area-weighted cross-section pressure from exact integration of the linear nodal pressure; p converted to Pa using density. Endpoint difference, not regression slope. Smooth fully developed reference; early sections can include entrance development.',reference_note='Darcy friction factor, smooth Colebrook. Re uses measured inlet flux divided by actual meshed inlet area; D is nominal CAD diameter. No outlet 48–50D window.')
 
     if b['id']==vm.ID:vm.complete_report(data)
+    if br:data['pressure_note']='Area integral of P0 pressure on each cut. At coincident mesh faces the downstream trace is used, with the interior trace at the outlet.'
     if laminar:
         from .poiseuille import add_profile
         add_profile(data,mesh,cp)

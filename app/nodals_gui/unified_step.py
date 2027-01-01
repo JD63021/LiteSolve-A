@@ -43,7 +43,7 @@ def guidance(U,nu,target):
 def validate(cfg,b):
     if not isinstance(b,dict) or b!=spec(b.get('structured'),b.get('sides'),b.get('profile'),b.get('id')):
         raise ValueError('Invalid Vogel–Eaton benchmark')
-    if cfg.get('resident_engine') not in ('perf10','perf13','mpi') or (cfg.get('wall_normal'),cfg.get('wall_sampling'),
+    if cfg.get('resident_engine') not in ('perf10','perf13','mpi','brp0') or (cfg.get('wall_normal'),cfg.get('wall_sampling'),
         cfg.get('time_scheme'),cfg.get('flow_model'))!=('bf3','centroid','steady','rans'):
         raise ValueError('The step uses steady BF3 centroid RANS')
     bc=cfg['boundaries']

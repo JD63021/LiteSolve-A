@@ -2,6 +2,10 @@
 
 Launch on Ubuntu with `bash run_enayet.sh`. You can also open Benchmarking → RANS benchmarks → Enayet. This build bundles PERF10 and PERF13 in app/enayet_engine and a separate P1+BF3/P0 solver in app/bf3p0. The pressure-gradient experiment is disabled. The other LiteSolve workflows keep the original engine.
 
+## BR/P0 with k–τ SST
+
+Choose **BR/P0** on the Solver tab or launch with `LITESOLVE_ENAYET_BR=1 ARCH=sm_86 bash run_enayet.sh`. The [BR/P0 guide](brp0.md) describes the pressure and wall treatment. The 75° report includes every face contribution. The check button validates the selected mesh and inputs without running CUDA.
+
 ## P1+BF3/P0 with monolithic FGMRES
 
 Choose **P1+BF3/P0** on the Solver tab or use `bash run_enayet_bf3.sh`. For an existing EnayetOGrid build run this from the Linux checkout.

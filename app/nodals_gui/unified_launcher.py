@@ -32,7 +32,7 @@ class ModeWorkspace(QWidget):
         title.setProperty('font_scale',1.5)
         layout.addWidget(title)
         if family=='rans':
-            note=QLabel('These presets apply to the six original cases. The 500D pipe and Enayet bend have their own solver controls.')
+            note=QLabel('BR/P0 is available on all RANS benchmarks. Other presets apply to the original six cases.')
             note.setWordWrap(True)
             layout.addWidget(note)
             from cpu_mpi.settings import physical_cores
@@ -41,6 +41,7 @@ class ModeWorkspace(QWidget):
             self.rans_solver=QComboBox()
             self.rans_solver.addItem('Keep individual case settings','case')
             self.rans_solver.addItem('CPU MPI SIMPLE • index16','mpi_simple')
+            self.rans_solver.addItem('GPU BR/P0 • FGMRES + Vanka + AMG','brp0')
             self.rans_solver.addItem('GPU PERF13 SIMPLE','perf13_simple')
             self.rans_solver.addItem('GPU PERF10 SIMPLE','resident_simple')
             self.rans_cores=QSpinBox()
@@ -121,6 +122,10 @@ class ModeWorkspace(QWidget):
                     w=UnifiedWorkspace(self,expert=mode=='expert')
                 self.workspaces[mode]=w;self.stack.addWidget(w)
             w=self.workspaces[mode]
+            if mode.startswith('benchmark/') and hasattr(self,'rans_solver') and self.rans_solver.currentData()=='brp0':
+                target=w.engine if mode=='benchmark/enayet_bend_90' else getattr(w,'mode',None)
+                if target is not None and hasattr(target,'findData') and target.findData('brp0')>=0:
+                    target.setCurrentIndex(target.findData('brp0'))
             if hasattr(w,'mpi_cores') and hasattr(self,'rans_solver'):
                 choice=self.rans_solver.currentData()
                 if choice!='case':

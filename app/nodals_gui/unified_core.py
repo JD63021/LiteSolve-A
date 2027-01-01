@@ -8,7 +8,7 @@ from scipy.sparse.csgraph import connected_components
 
 LOCAL=np.array([[1,2,3],[0,2,3],[0,1,3],[0,1,2]])
 MODES={'segregated':('simple','simple','full',False), 'simple_lower':('fgmres','simple','lower',False), 'simple_full':('fgmres','simple','full',False),'pcd_lower':('fgmres','pcd','lower',False),'pcd_full':('fgmres','pcd','full',False),'hybrid':('fgmres','pcd','full',True),'fast':('fgmres','simple','full',False)}
-MODES.update(mpi_simple=('simple','simple','full',False),perf13_simple=('simple','simple','full',False),resident_simple=('simple','simple','full',False),resident_coupled=('fgmres','simple','full',False))
+MODES.update(brp0=('fgmres','full_schur','vanka',False),mpi_simple=('simple','simple','full',False),perf13_simple=('simple','simple','full',False),resident_simple=('simple','simple','full',False),resident_coupled=('fgmres','simple','full',False))
 DEFAULT=dict(tau_floor_s=1e-12,physics='laminar',scheme='steady',mode='simple_full',wall='dcc',backend='gpu',gpu=1,threads=16,density=1.,nu=.01,outer=800,outer_tol=1e-5,global_tol=1e-3,fg_tol=1e-3,fg_cap=240,restart=24,smoother='l1jacobi',fast_smoother='point',relax=.7,dt=5.,end=50.,picard_tol=1e-4,picard_cap=25,report=5,vtu=10,pcd_tol=1e-7)
 
 def read(p):
@@ -112,6 +112,9 @@ def group_faces(faces,assign,conditions,physics):
     return {n:np.concatenate(f) for n,f in groups.items()},bcs
 
 def configure(base,s,bcs,mesh,output):
+    if s.get('mode')=='brp0':
+        from brp0.settings import DEFAULTS
+        s={**DEFAULTS,**s}
     s={**DEFAULT,**s};physics=s['physics'];scheme=s['scheme'];mode=s['mode']
     if physics not in ('laminar','rans') or scheme not in ('steady','bdf1','bdf2') or mode not in MODES:raise ValueError('Invalid physics/solver choice')
     resident=mode in ('resident_simple','resident_coupled','perf13_simple')
@@ -151,6 +154,9 @@ def configure(base,s,bcs,mesh,output):
     if mpi:
         from cpu_mpi.settings import configure_mpi
         return configure_mpi(c,s.get('mpi_controls'))
+    if mode=='brp0':
+        from brp0.settings import configure as br_config
+        return br_config(c,s)
     if resident:
         c['tau_floor_s']=positive(s.get('tau_floor_s',DEFAULT['tau_floor_s']),'τ floor [s]')
         if not 1.e-19 < c['tau_floor_s'] < 1.e4:

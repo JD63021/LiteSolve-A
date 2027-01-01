@@ -28,7 +28,7 @@ class AhmedWorkspace(BenchmarkBase):
         # The installed assembled driver explicitly rejects slip boundaries.
         self.backend.removeItem(self.backend.findData('cpu'))
         for i in reversed(range(self.mode.count())):
-            if self.mode.itemData(i) not in ('mpi_simple','perf13_simple','resident_simple','resident_coupled'):
+            if self.mode.itemData(i) not in ('brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled'):
                 self.mode.removeItem(i)
         for name,value in dict(nu=NU,density=1.225,outer=2000,outer_tol=1e-4,global_tol=.001,
                                relax=.5,report=10,vtu=100).items():
@@ -72,7 +72,6 @@ class AhmedWorkspace(BenchmarkBase):
         if self.source.currentData()=='import':
             return dict(super().source_req(),ahmed_archive=True)
         root=Path(self.solver_root.text()).expanduser().resolve()
-        if self.mode.currentData()!='mpi_simple' and not (root/'run_unified.py').is_file():raise ValueError('Select the installed NodalS solver directory')
         return dict(source='ahmed25',solver_root=str(root),cap=integer(self.cap.text(),'Cell cap',1,10000000))
 
     def scan_complete(self):

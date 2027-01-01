@@ -197,6 +197,10 @@ def compute(mesh, cp, cfg, result):
         if cells.shape!=(len(E),4,3) or not np.isfinite(cells).all():
             raise ValueError('Invalid physical DCC checkpoint field')
         field = 'Physical DCC'
+    elif cfg.get('resident_engine')=='brp0':
+        from brp0.fields import coefficients
+        coef=coefficients(cp)
+        field='BR/P0'
     elif cfg.get('bf3',True):
         coef = wall_coefficients(X,E,u,mesh)
         field = 'P1 + BF3'

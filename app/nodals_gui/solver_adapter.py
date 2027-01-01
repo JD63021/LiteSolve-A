@@ -18,7 +18,7 @@ def mesh_quality(X,E):
     return V,quality,ncomp
 
 
-def write_mesh_vtu(path,X,E,*,hexahedra=False,structured_count=None):
+def write_mesh_vtu(path,X,E,*,hexahedra=False,structured_count=None,point_data=None,cell_data=None):
     width,cell_type=(8,12) if hexahedra else (4,10)
     if E.ndim!=2 or E.shape[1]!=width:raise ValueError('Unexpected VTU cell connectivity')
     import base64,struct,xml.etree.ElementTree as ET
@@ -29,6 +29,11 @@ def write_mesh_vtu(path,X,E,*,hexahedra=False,structured_count=None):
         if len(raw)>=2**32:raise ValueError('VTU array exceeds UInt32 size')
         item=ET.SubElement(parent,'DataArray',Name=name,type=typ,NumberOfComponents=str(components),format='binary');item.text=base64.b64encode(struct.pack('<I',len(raw))+raw).decode('ascii')
     add(ET.SubElement(piece,'Points'),'Points',X,'Float64',3);c=ET.SubElement(piece,'Cells');add(c,'connectivity',E.ravel(),'Int32');add(c,'offsets',width*np.arange(1,len(E)+1),'Int32');add(c,'types',np.full(len(E),cell_type),'UInt8')
+    for tag,arrays in [('PointData',point_data),('CellData',cell_data)]:
+        if arrays:
+            data=ET.SubElement(piece,tag)
+            for name,array in arrays.items():
+                add(data,name,array,'Float64',1 if array.ndim==1 else array.shape[1])
     if structured_count is not None:
         data=ET.SubElement(piece,'CellData',Scalars='Delaunay')
         add(data,'Delaunay',np.arange(len(E))>=structured_count,'UInt8')

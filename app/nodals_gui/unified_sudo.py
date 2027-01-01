@@ -108,7 +108,7 @@ def attach_case(cfg, mesh, requested):
     smooth_darcy(speed*D/positive(cfg['nu'],'Viscosity'))
     # The resident engine consumes the mesh trace. Assembled engines rebuild it
     # from their patch descriptor, so require the optional Python adapter there.
-    if cfg.get('resident_engine') not in ('perf10','perf13','mpi'):
+    if cfg.get('resident_engine') not in ('perf10','perf13','mpi','brp0'):
         from unified import ports_normal
         if not getattr(ports_normal,'SUDO_PROFILE',False):
             raise ValueError('Select resident SIMPLE or enable the assembled inlet with tools/enable_sudo_assembled.py')

@@ -13,7 +13,11 @@ def prepare(root,project):
     standalone=is_vm and s['mode']=='perf13_simple'
     mpi=s.get('mode')=='mpi_simple'
     if mpi and is_vm:raise ValueError('The 500D pipe requires the pipe workspace solver settings')
-    if mpi:
+    br=s.get('mode')=='brp0'
+    if br:
+        from brp0.mesh import build_mesh
+        base={}
+    elif mpi:
         from cpu_mpi.benchmark_mesh import build_mesh
         base={}
     elif standalone:
@@ -32,7 +36,9 @@ def prepare(root,project):
     mesh_path=project/f'mesh_prepared_{time.time_ns()}.npz'
     cfg=configure(base,s,bcs,mesh_path,project/'runs'/'solution')
     if is_vm:vm.check_sweep(X,E,faces,read(project/'mesh_request.json'))
-    if standalone:
+    if br:
+        m=build_mesh(X,E,groups,cfg)
+    elif standalone:
         m=vm.resident_mesh(X,E,groups,cfg)
     elif mpi:
         m=build_mesh(X,E,groups,cfg,req.get('benchmark_spec',{}))
@@ -43,7 +49,7 @@ def prepare(root,project):
     validate_original({k[len(PREFIX):]:v for k,v in snapshot.items() if k.startswith(PREFIX)},req['assignments'],group_arrays(m,cfg));m.update(snapshot)
     # Keep validated pipe diagnostics only for untouched benchmark geometry and matching ports.
     meta=read(project/'geometry.json')
-    if not mpi and not standalone and meta.get('source')=='benchmark' and meta.get('benchmark')==s['physics'] and meta.get('reference') and set(groups)=={f['id'] for f in meta['faces']} and all(k==v for k,v in req['assignments'].items()):
+    if not br and not mpi and not standalone and meta.get('source')=='benchmark' and meta.get('benchmark')==s['physics'] and meta.get('reference') and set(groups)=={f['id'] for f in meta['faces']} and all(k==v for k,v in req['assignments'].items()):
         ref=dict(meta['reference']);ref['Ub']=next(b['speed_m_s'] for b in bcs.values() if b['type']=='velocity_inlet');ref['Re']=ref['Ub']*ref['D']/cfg['nu'];cfg['reference']=ref
         source=read(root/'cases_unified'/f"{meta['benchmark']}_pipe.case")
         with np.load(root/Path(source['mesh']),allow_pickle=False) as raw:

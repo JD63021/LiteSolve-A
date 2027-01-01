@@ -83,7 +83,7 @@ def _average(m,values):
     def avg(w):return np.bincount(bins,weights=w*values[ids])/np.bincount(bins,weights=w)
     return avg(m['ve_centre']),avg(m['ve_full'])
 
-def _wall_fields(mesh,X,E,u,nu,sides):
+def _wall_fields(mesh,X,E,u,nu,sides,br=None):
     F=mesh['ve_faces']
     own=mesh['ve_owner']
     n=mesh['ve_normals']
@@ -94,7 +94,11 @@ def _wall_fields(mesh,X,E,u,nu,sides):
     uniq,inv=np.unique(own,return_inverse=True)
     inv=inv.ravel()
     v=u[E[uniq]].mean(1)
-    np.add.at(v,inv,(-20./64.*dot(u[F].sum(1),n))[:,None]*n)
+    if br is not None:
+        from brp0.fields import vectors,wall_values
+        ids,vec=vectors(br)
+        v+=(27/64)*vec[ids[uniq]].sum(1)
+    else:np.add.at(v,inv,(-20./64.*dot(u[F].sum(1),n))[:,None]*n)
     y=dot(X[F[:,0]]-X[E[own]].mean(1),n)
     if np.any(y<=0):raise ValueError('Nonpositive wall distance')
     # Keep BF3 normal corrections on slip faces, including shared corner tets.
@@ -104,6 +108,10 @@ def _wall_fields(mesh,X,E,u,nu,sides):
     y=y[:physical]
     shear=wall_shear(v[inv[:physical]],n[:physical],y,nu)
     yp=y*np.sqrt(np.linalg.norm(shear,axis=1))/nu
+    if br is not None:
+        beta,yp=wall_values(br,F[:physical])
+        ut=u[F[:physical]].mean(1)
+        shear=beta[:,None]*(ut-dot(ut,n[:physical])[:,None]*n[:physical])
     if not np.isfinite(yp).all():raise ValueError('Invalid wall state')
     stats=[]
     start=0
@@ -130,7 +138,7 @@ def compute(mesh,cp,cfg,result):
     side_max=float(np.linalg.norm(u[side],axis=1).max())
     if b['sides']=='zero_velocity' and side_max>1.e-7*speed:
         raise ValueError('Saved velocity is nonzero on a no-slip sidewall. Check the solver adapter.')
-    shear,centroid,wall,stats=_wall_fields(mesh,X,E,u,nu,b["sides"])
+    shear,centroid,wall,stats=_wall_fields(mesh,X,E,u,nu,b["sides"],cp if cfg.get("resident_engine")=="brp0" else None)
     x=mesh['ve_x_H']
     summaries=[]
     curves={'x_H':x.tolist()}

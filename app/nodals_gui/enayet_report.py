@@ -60,9 +60,15 @@ def report(folder):
         with np.load(path) as m,np.load(folder/'checkpoint.npz') as ck:
             X,E,W=m['X'],m['E'],m['wall_faces']
             if not np.array_equal(ck['E'],E) or not np.allclose(ck['X'],X,atol=1e-6):raise ValueError('Mesh differs from saved fields')
-            speed,axial=sample(X,E,W,ck['u'].astype(float),q)
+            br=cfg.get('resident_engine')=='brp0'
+            if br:
+                from brp0.fields import vectors,wall_values
+                F,v=vectors(ck)
+                dof=np.column_stack((E,len(X)+F))
+                speed,axial=sample(X,E,None,np.vstack((ck['u'],v)),q,dof)
+            else:speed,axial=sample(X,E,W,ck['u'].astype(float),q)
             it=int(ck['it']);a,b,c=X[W].transpose(1,0,2)
-            yp=float(np.average(ck['wall_states'][:,6],weights=np.linalg.norm(np.cross(b-a,c-a),axis=1)))
+            yp=float(np.average(wall_values(ck,W)[1] if br else ck['wall_states'][:,6],weights=np.linalg.norm(np.cross(b-a,c-a),axis=1)))
     vals=speed[np.searchsorted(q,x)];flv=np.interp(x,xf,fl)
     if not np.isfinite(vals).all():raise ValueError('Some interior markers fall outside the meshed section. Refine the wall surface.')
     status='INTERIM'
@@ -85,6 +91,10 @@ def report(folder):
         engine='P1+BF3/P0'
         metric='FGMRES'
         model='k–ω SST'
+    if cfg.get('resident_engine')=='brp0':
+        engine='BR/P0'
+        metric='FGMRES + Vanka + AMG'
+        model='k–τ SST'
     inlet=cfg.get('mapped_inlet',{}).get('meta',{}).get('label','1/7 power law')
     info=dict(reference_source='Commercial code public data',inlet=inlet,engine=engine,metric=metric,step=it,status=status,model=model,method=mesh,tets=len(E),yplus=yp,rmse_exp=rms(vals-exp),rmse_commercial=rms(vals-flv),commercial_exp=rms(flv-exp),dip_speed=float(vals[6]),recovery=float(vals[9]-vals[6]))
     if mesh=='hybrid':info.update({k:options[k] for k in ('keep_box','bend_h','join_h','blend','radial_blend')})

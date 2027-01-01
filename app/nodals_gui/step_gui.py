@@ -30,7 +30,7 @@ class StepWorkspace(BenchmarkBase):
         for obj in (self.physics,self.scheme):obj.setEnabled(False)
         self.backend.removeItem(self.backend.findData('cpu'))
         for i in reversed(range(self.mode.count())):
-            if self.mode.itemData(i) not in ('mpi_simple','perf13_simple','resident_simple','resident_coupled'):self.mode.removeItem(i)
+            if self.mode.itemData(i) not in ('brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled'):self.mode.removeItem(i)
         defaults=dict(nu=step.NU,density=1.225,outer=5000,outer_tol=.0001,global_tol=.001,
                       relax=.5,report=10,vtu=500,checkpoint_every=100)
         if self.reduced:defaults.update(step.SLIP_SETTINGS)
@@ -79,7 +79,6 @@ class StepWorkspace(BenchmarkBase):
 
     def source_req(self):
         root=Path(self.solver_root.text()).expanduser().resolve()
-        if self.mode.currentData()!='mpi_simple' and not (root/'run_unified.py').is_file():raise ValueError('Select the installed NodalS solver directory')
         return dict(source='ve_step',step_id=self.benchmark_id,structured=self.method.currentData(),solver_root=str(root),
                     cap=integer(self.cap.text(),'Maximum tetrahedra',1,10000000))
 
@@ -308,7 +307,7 @@ class StepWorkspace(BenchmarkBase):
         return d
 
     def solver_command(self,cfg):
-        if cfg.get('resident_engine') in ('perf13','mpi'):return super().solver_command(cfg)
+        if cfg.get('resident_engine') in ('brp0','perf13','mpi'):return super().solver_command(cfg)
         adapter=ROOT.parent/'installers/resident/resident/run_resident.py'
         if adapter.is_file():return [str(adapter),'--solver-root',self.scan_req['solver_root']]
         return super().solver_command(cfg)
