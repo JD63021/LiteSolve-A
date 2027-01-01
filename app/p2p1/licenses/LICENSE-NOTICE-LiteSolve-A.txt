@@ -1,0 +1,2 @@
+LiteSolve-A M1: new adaptive application modules and integration script are intended for GPL-3.0-only distribution. See COPYING.
+Existing LiteSolve source is supplied separately by its owner; this patch preserves its existing notices, and the owner has selected GPLv3 for the application. Verify rights and dependency compatibility before public release. NodalS is a separate executable, not bundled or relicensed by this patch. Gmsh and other external tools retain their original licenses. No third-party binary is redistributed here.

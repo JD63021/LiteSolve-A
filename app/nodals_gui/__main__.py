@@ -7,4 +7,7 @@ if os.environ.get('LITESOLVE_OPEN_PIPE_500D')=='1':
     from .pipe_500d import ID
     w.open_mode('benchmark/'+ID)
 if os.environ.get('LITESOLVE_OPEN_ENAYET')=='1':w.open_mode('benchmark/enayet_bend_90')
+if os.environ.get('LITESOLVE_OPEN_P2_RANS')=='1':
+    w.open_mode('family/rans')
+    w.rans_solver.setCurrentIndex(w.rans_solver.findData('p2p1'))
 sys.exit(app.exec())

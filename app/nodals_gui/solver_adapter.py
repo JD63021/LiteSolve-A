@@ -18,8 +18,8 @@ def mesh_quality(X,E):
     return V,quality,ncomp
 
 
-def write_mesh_vtu(path,X,E,*,hexahedra=False,structured_count=None,point_data=None,cell_data=None):
-    width,cell_type=(8,12) if hexahedra else (4,10)
+def write_mesh_vtu(path,X,E,*,hexahedra=False,quadratic=False,structured_count=None,point_data=None,cell_data=None):
+    width,cell_type=(8,12) if hexahedra else (10,24) if quadratic else (4,10)
     if E.ndim!=2 or E.shape[1]!=width:raise ValueError('Unexpected VTU cell connectivity')
     import base64,struct,xml.etree.ElementTree as ET
     root=ET.Element('VTKFile',type='UnstructuredGrid',version='0.1',byte_order='LittleEndian',header_type='UInt32')

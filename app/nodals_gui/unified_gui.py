@@ -13,7 +13,7 @@ from .unified_core import DEFAULT,read,write,positive,integer,default_group,conf
 ROOT=Path(__file__).resolve().parent.parent
 SOLVER=Path.home()/'NodalS_UNIFIED_STAGE1/turbulence/nodals_lite'
 NAMES=['1  Geometry','2  Physics & solver','3  Boundary patches','4  Mesh controls','5  Review & prepare','6  Solve & results']
-SOLVERS=[('GPU BR/P0 • FGMRES + Vanka + AMG (k–τ SST)','brp0'),('GPU resident PERF13 SIMPLE • FP32 (BF3 RANS)','perf13_simple'),('GPU resident PERF10 SIMPLE (BF3 RANS)','resident_simple'),('GPU resident PERF10 FGMRES + SIMPLE (BF3 RANS)','resident_coupled'),('Assembled segregated SIMPLE','segregated'),('Assembled FGMRES + SIMPLE full','simple_full'),('Coupled FGMRES + SIMPLE lower','simple_lower'),('Coupled FGMRES + inexact PCD/SIMPLE','hybrid'),('Pure PCD full + auxiliary PCG (laminar steady)','pcd_full'),('Pure PCD lower + auxiliary PCG (laminar steady)','pcd_lower'),('Fast transient monolithic AMG','fast')]
+SOLVERS=[('GPU P2/P1 • FP32 SIMPLE + optional VMS (k–τ SST)','p2p1'),('GPU BR/P0 • FGMRES + Vanka + AMG (k–τ SST)','brp0'),('GPU resident PERF13 SIMPLE • FP32 (BF3 RANS)','perf13_simple'),('GPU resident PERF10 SIMPLE (BF3 RANS)','resident_simple'),('GPU resident PERF10 FGMRES + SIMPLE (BF3 RANS)','resident_coupled'),('Assembled segregated SIMPLE','segregated'),('Assembled FGMRES + SIMPLE full','simple_full'),('Coupled FGMRES + SIMPLE lower','simple_lower'),('Coupled FGMRES + inexact PCD/SIMPLE','hybrid'),('Pure PCD full + auxiliary PCG (laminar steady)','pcd_full'),('Pure PCD lower + auxiliary PCG (laminar steady)','pcd_lower'),('Fast transient monolithic AMG','fast')]
 
 def combo(items,current=None):
     w=QComboBox()
@@ -163,7 +163,7 @@ class UnifiedWorkspace(QWidget):
             else:self.show_step(2)
 
     def build_physics(self):
-        l=self.page(NAMES[1],True);self.note(l,'BR/P0 includes its own GPU solver and accepts separate inlet k and ω and independent outlet pressures. PERF13 SIMPLE uses FP32. PERF10 has FP64 global matrices and optional FGMRES. Both require steady GPU BF3 RANS, zero outlet traction and common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
+        l=self.page(NAMES[1],True);self.note(l,'P2/P1 uses two sweeps per equation and pressure PCG to 0.1 with AMG. Set a VMS coefficient to zero to disable that term. BR/P0 includes its own GPU solver and accepts separate inlet k and ω and independent outlet pressures. PERF13 SIMPLE uses FP32. PERF10 has FP64 global matrices and optional FGMRES. Both require steady GPU BF3 RANS, zero outlet traction and common inlet k/ω. Assembled modes are retained for DCC, independent outlet pressures and all other validated physics.')
         f=self.form(l);self.physics=combo([('Laminar','laminar'),('RANS k–τ SST','rans')]);f.addRow('Physics',self.physics);self.scheme=combo([('Steady','steady'),('Transient BDF1','bdf1'),('Transient BDF2 (BDF1 startup)','bdf2')]);f.addRow('Time scheme',self.scheme);self.mode=combo(SOLVERS,'simple_full');f.addRow('NSE solver',self.mode);self.wall=combo([('DCC','dcc'),('BF3','bf3')]);f.addRow('RANS wall correction',self.wall);self.backend=combo([('NVIDIA GPU','gpu'),('OpenMP CPU','cpu')]);f.addRow('Backend',self.backend)
         for k,label in [('gpu','GPU index'),('threads','OpenMP threads'),('density','Density [kg/m³]'),('nu','Kinematic viscosity [m²/s]')]:self.fields[k]=self.line(f,label,DEFAULT[k])
         self.fields['tau_floor_s']=self.line(f,'Minimum τ [s]',DEFAULT['tau_floor_s'])
@@ -174,11 +174,22 @@ class UnifiedWorkspace(QWidget):
         pipe=getattr(self,'benchmark_id',None) in ('smooth_pipe_50D','turbulent_pipe_500D')
         self.fields['br_refresh']=self.line(f,'BR AMG refresh interval',40 if pipe else 5)
         self.fields['br_refresh'].setToolTip('Multiple inlets or outlets use fresh AMG coefficients for the first five updates. Reduce this interval if inner solves miss tolerance.')
+        from p2p1.settings import VMS
+        self.p2_form=f
+        self.p2_fields={}
+        for key,value in VMS.items():
+            label='Grad-div' if key=='graddiv' else key.upper()
+            self.p2_fields[key]=self.line(f,'P2/P1 '+label+' coefficient',value)
         self.br_refresh_label=f.labelForField(self.fields['br_refresh'])
         self.physics.currentIndexChanged.connect(self.physics_changed);self.scheme.currentIndexChanged.connect(self.physics_changed);self.mode.currentIndexChanged.connect(self.physics_changed);self.backend.currentIndexChanged.connect(self.physics_changed);self.physics_changed();l.addStretch(1)
     def physics_changed(self,*_):
         rans=self.physics.currentData()=='rans';trans=self.scheme.currentData()!='steady';fast=self.mode.currentData()=='fast'
         br=self.mode.currentData()=='brp0'
+        p2=self.mode.currentData()=='p2p1'
+        for widget in self.p2_fields.values(): self.p2_form.setRowVisible(widget,p2)
+        if not p2 and hasattr(self,'before_p2'):
+            self.fields['relax'].setText(self.before_p2)
+            del self.before_p2
         if br != hasattr(self,'before_br'):
             if br:
                 from brp0.settings import DEFAULTS
@@ -190,27 +201,39 @@ class UnifiedWorkspace(QWidget):
             else:
                 for k,value in self.before_br.items():self.fields[k].setText(value)
                 del self.before_br
+        if p2 and not hasattr(self,'before_p2'):
+            self.before_p2=self.fields['relax'].text()
+            from .unified_step import STEP_IDS
+            if getattr(self,'benchmark_id',None) not in STEP_IDS:self.fields['relax'].setText('0.8')
+            for w,key in [(self.physics,'rans'),(self.scheme,'steady'),(self.backend,'gpu')]:
+                w.setCurrentIndex(w.findData(key))
+            rans=True;trans=False
         for w in (self.physics,self.scheme,self.backend):
-            if br:
+            if br or p2:
                 if w.isEnabled():w.setProperty('br_restore',True);w.setEnabled(False)
             elif w.property('br_restore'):
                 w.setProperty('br_restore',False);w.setEnabled(True)
         self.wall.setItemText(self.wall.findData('bf3'),'BR normal bubble' if br else 'BF3')
-        self.fields['pcd_tol'].setEnabled(not br)
+        self.fields['pcd_tol'].setEnabled(not br and not p2)
+        for key in ('fg_tol','fg_cap','restart'):self.fields[key].setEnabled(not p2)
         for w in (self.fields['br_refresh'],self.br_refresh_label):w.setVisible(br)
         if br:self.smoother.setCurrentIndex(self.smoother.findData('l1jacobi'))
-        self.smoother.setItemText(self.smoother.findData('l1jacobi'),'BR weighted Jacobi • ω = 0.32' if br else 'L1 Jacobi')
-        resident=br or self.mode.currentData() in ('resident_simple','resident_coupled','perf13_simple')
+        if p2:self.smoother.setCurrentIndex(self.smoother.findData('l1jacobi'))
+        self.smoother.setItemText(self.smoother.findData('l1jacobi'),'BR weighted Jacobi • ω = 0.32' if br else 'P2/P1 • L1 Jacobi' if p2 else 'L1 Jacobi')
+        resident=br or p2 or self.mode.currentData() in ('resident_simple','resident_coupled','perf13_simple')
         for widget in (self.fields['tau_floor_s'],self.tau_floor_label):
             widget.setVisible(rans and resident and not trans)
         if resident:self.wall.setCurrentIndex(self.wall.findData('bf3'))
-        self.wall.setEnabled(rans and not resident);self.fast_smoother.setEnabled(fast);self.smoother.setEnabled(not fast and not br);self.fields['gpu'].setEnabled(self.backend.currentData()=='gpu')
+        self.wall.setEnabled(rans and not resident);self.fast_smoother.setEnabled(fast);self.smoother.setEnabled(not fast and not br and not p2);self.fields['gpu'].setEnabled(self.backend.currentData()=='gpu')
         for k in ('dt','end','picard_tol','picard_cap'):self.fields[k].setEnabled(trans)
         for k in ('outer','outer_tol','global_tol','relax'):self.fields[k].setEnabled(not trans)
         if hasattr(self,'bc_table'):self.bc_table.setColumnHidden(3,not rans);self.bc_table.setColumnHidden(4,not rans)
     def get_settings(self):
         s={k:w.text().strip() for k,w in self.fields.items()};s.update(physics=self.physics.currentData(),scheme=self.scheme.currentData(),mode=self.mode.currentData(),wall=self.wall.currentData(),backend=self.backend.currentData(),smoother=self.smoother.currentData(),fast_smoother=self.fast_smoother.currentData())
         if s['mode']!='brp0':s.pop('br_refresh',None)
+        if s['mode']=='p2p1':
+            s.update({'p2_'+k:w.text().strip() for k,w in self.p2_fields.items()})
+            for key in ('fg_tol','fg_cap','restart','pcd_tol'):s[key]=str(DEFAULT[key])
         if s['mode']=='mpi_simple':
             s.update(threads=str(self.mpi_cores.value()),gpu=0,mpi_controls=self.mpi_panel.options())
             for key in ('fg_tol','fg_cap','restart','pcd_tol'):
@@ -397,6 +420,7 @@ class UnifiedWorkspace(QWidget):
         r=QHBoxLayout();l.addLayout(r);self.button(r,'Integrate faces / patches',lambda:self.guard(self.current_face_results));self.button(r,'Integrate saved run…',lambda:self.guard(self.saved_face_results));self.auto_faces=QCheckBox('Integrate after convergence');self.auto_faces.setChecked(True);r.addWidget(self.auto_faces);r.addStretch(1)
         split=QSplitter(Qt.Orientation.Vertical);l.addWidget(split,1);self.fig=Figure(figsize=(8,4),layout='constrained');self.ax=self.fig.add_subplot(111);self.canvas=FigureCanvasQTAgg(self.fig);self.canvas.setMinimumHeight(260);split.addWidget(self.canvas);self.log=QPlainTextEdit();self.log.setReadOnly(True);self.log.document().setMaximumBlockCount(5000);split.addWidget(self.log);self.results=QPlainTextEdit();self.results.setReadOnly(True);split.addWidget(self.results);split.setSizes([320,160,190]);self.plot([])
     def solver_command(self,cfg):
+        if cfg.get('resident_engine')=='p2p1':return ['-m','p2p1.runner']
         if cfg.get('resident_engine')=='brp0':return ['-m','brp0.runner']
         if cfg.get('resident_engine')=='mpi':return ['-m','cpu_mpi.runner']
         if cfg.get('resident_engine')=='perf13':
@@ -464,7 +488,7 @@ class UnifiedWorkspace(QWidget):
         except (OSError,ValueError,TypeError):pass
     def plot(self,h):
         self.ax.clear();self.ax.set_yscale('log');trans=bool(h and 'time' in h[-1]);self.ax.set_xlabel('Time [s]' if trans else 'Outer iteration',fontsize=15);self.ax.set_ylabel('Residual',fontsize=15);self.ax.tick_params(labelsize=13);self.ax.grid(True,alpha=.3)
-        for key,label in [('nonlinear_mom','Momentum'),('nonlinear_cont','Continuity'),('br_k','k'),('br_tau','τ'),('step_rel','Picard relative')]:
+        for key,label in [('nonlinear_mom','Momentum'),('nonlinear_cont','Continuity'),('p2_k','k'),('p2_tau','τ'),('br_k','k'),('br_tau','τ'),('step_rel','Picard relative')]:
             x=[];y=[]
             for i,r in enumerate(h):
                 try:v=float(r[key]);t=float(r.get('time',r.get('it',i+1)))
@@ -480,7 +504,7 @@ class UnifiedWorkspace(QWidget):
             except Exception:
                 try:d=read(self.run_dir/'failure.json')
                 except Exception:pass
-        ok=code==0 and bool(d.get('converged',False));label='CONVERGED' if ok else 'STOPPED / NOT CONVERGED';self.status.setText(label);self.run_status.setText(label+' • '+str(self.run_dir or self.project));summary={k:v for k,v in d.items() if k in ('converged','steps','nodes','tets','dp','seconds','outlet_flux_error_pct','final_mom_rtol','final_cont_rtol','total_fgmres','resident_engine','resident_linear','field_precision','residual_audit_ok','bootstrap_simple_steps','dp_Pa','total_picard','max_abs_vertex_un','yp','ports','wall_patches','error','accepted_steps','last_accepted_time','ranks','mean_ms','miups','pressure_misses','total_pcg','worker_mib','pressure_true_abs','pressure_true_rtol','pressure_target_abs','amg_effective_sweeps','linear_misses','flux','bytes_per_tet')};self.results.setPlainText(label+'\n'+json.dumps(summary,indent=2,default=str))
+        ok=code==0 and bool(d.get('converged',False));label='CONVERGED' if ok else 'STOPPED / NOT CONVERGED';self.status.setText(label);self.run_status.setText(label+' • '+str(self.run_dir or self.project));summary={k:v for k,v in d.items() if k in ('converged','steps','nodes','tets','dp','seconds','outlet_flux_error_pct','final_mom_rtol','final_cont_rtol','total_fgmres','resident_engine','resident_linear','field_precision','residual_audit_ok','bootstrap_simple_steps','dp_Pa','total_picard','max_abs_vertex_un','yp','ports','wall_patches','error','accepted_steps','last_accepted_time','ranks','mean_ms','miups','pressure_misses','total_pcg','mean_pcg','max_pressure_rtol','P2_nodes','device','buffer_MiB','k_change','tau_change','worker_mib','pressure_true_abs','pressure_true_rtol','pressure_target_abs','amg_effective_sweeps','linear_misses','flux','bytes_per_tet')};self.results.setPlainText(label+'\n'+json.dumps(summary,indent=2,default=str))
         if ok and self.auto_faces.isChecked() and self.run_dir and (self.run_dir/'checkpoint.npz').is_file():
             run=self.run_dir;QTimer.singleShot(0,lambda:self.auto_integrate(run))
     def auto_integrate(self,run):

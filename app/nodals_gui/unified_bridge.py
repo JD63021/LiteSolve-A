@@ -13,7 +13,7 @@ def prepare(root,project):
     standalone=is_vm and s['mode']=='perf13_simple'
     mpi=s.get('mode')=='mpi_simple'
     if mpi and is_vm:raise ValueError('The 500D pipe requires the pipe workspace solver settings')
-    br=s.get('mode')=='brp0'
+    br=s.get('mode') in ('brp0','p2p1')
     if br:
         from brp0.mesh import build_mesh
         base={}

@@ -28,7 +28,7 @@ class AhmedWorkspace(BenchmarkBase):
         # The installed assembled driver explicitly rejects slip boundaries.
         self.backend.removeItem(self.backend.findData('cpu'))
         for i in reversed(range(self.mode.count())):
-            if self.mode.itemData(i) not in ('brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled'):
+            if self.mode.itemData(i) not in ('p2p1','brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled'):
                 self.mode.removeItem(i)
         for name,value in dict(nu=NU,density=1.225,outer=2000,outer_tol=1e-4,global_tol=.001,
                                relax=.5,report=10,vtu=100).items():

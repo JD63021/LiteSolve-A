@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from PySide6.QtCore import QSettings,Qt
+import os
 from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout,QHBoxLayout,QScrollArea,QStackedWidget,QPushButton,QLabel,QComboBox,QMessageBox,QSpinBox,QFormLayout
 from .readability import apply_font
 
@@ -32,7 +33,7 @@ class ModeWorkspace(QWidget):
         title.setProperty('font_scale',1.5)
         layout.addWidget(title)
         if family=='rans':
-            note=QLabel('BR/P0 is available on all RANS benchmarks. Other presets apply to the original six cases.')
+            note=QLabel('P2/P1 and BR/P0 are available on all RANS benchmarks. Other presets apply to the original six cases.')
             note.setWordWrap(True)
             layout.addWidget(note)
             from cpu_mpi.settings import physical_cores
@@ -41,6 +42,7 @@ class ModeWorkspace(QWidget):
             self.rans_solver=QComboBox()
             self.rans_solver.addItem('Keep individual case settings','case')
             self.rans_solver.addItem('CPU MPI SIMPLE • index16','mpi_simple')
+            self.rans_solver.addItem('GPU P2/P1 • FP32 SIMPLE + optional VMS','p2p1')
             self.rans_solver.addItem('GPU BR/P0 • FGMRES + Vanka + AMG','brp0')
             self.rans_solver.addItem('GPU PERF13 SIMPLE','perf13_simple')
             self.rans_solver.addItem('GPU PERF10 SIMPLE','resident_simple')
@@ -120,12 +122,17 @@ class ModeWorkspace(QWidget):
                 else:
                     from .unified_gui import UnifiedWorkspace
                     w=UnifiedWorkspace(self,expert=mode=='expert')
+                if (os.getenv('LITESOLVE_OPEN_P2_RANS')=='1' and mode.startswith('benchmark/')
+                        and hasattr(self,'rans_solver') and self.rans_solver.currentData()=='p2p1'
+                        and 'gpu' in getattr(w,'fields',{})):
+                    w.fields['gpu'].setText('0')
                 self.workspaces[mode]=w;self.stack.addWidget(w)
             w=self.workspaces[mode]
-            if mode.startswith('benchmark/') and hasattr(self,'rans_solver') and self.rans_solver.currentData()=='brp0':
+            if mode.startswith('benchmark/') and hasattr(self,'rans_solver') and self.rans_solver.currentData() in ('p2p1','brp0'):
+                preset=self.rans_solver.currentData()
                 target=w.engine if mode=='benchmark/enayet_bend_90' else getattr(w,'mode',None)
-                if target is not None and hasattr(target,'findData') and target.findData('brp0')>=0:
-                    target.setCurrentIndex(target.findData('brp0'))
+                if target is not None and hasattr(target,'findData') and target.findData(preset)>=0:
+                    target.setCurrentIndex(target.findData(preset))
             if hasattr(w,'mpi_cores') and hasattr(self,'rans_solver'):
                 choice=self.rans_solver.currentData()
                 if choice!='case':

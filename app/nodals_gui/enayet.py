@@ -97,13 +97,16 @@ def prepare(folder,s):
     info=read(folder/'mesh.json')
     engine=s.get('engine','perf13')
     if engine=='brp0':s=dict({'fg_cap':36,'br_refresh':2},**s)
-    if engine not in ('perf10','perf13','brp0'):raise ValueError('Unknown Enayet solver')
+    if engine not in ('perf10','perf13','brp0','p2p1'):raise ValueError('Unknown Enayet solver')
     if type(s.get('integrated_budget')) is not bool:
         raise ValueError('Choose Original SST or Integrated production + destruction')
     cfg=configure(dict(turbulence_model='ktau_sst',graddiv=1.,supg=1.,pspg=1.),
-        dict(s,mode={'brp0':'brp0','perf10':'resident_simple','perf13':'perf13_simple'}[engine],backend='gpu',physics='rans',scheme='steady',wall='bf3',density=1.,nu=NU,checkpoint_every=s['checkpoint'],report=10),
+        dict(s,mode={'p2p1':'p2p1','brp0':'brp0','perf10':'resident_simple','perf13':'perf13_simple'}[engine],backend='gpu',physics='rans',scheme='steady',wall='bf3',density=1.,nu=NU,checkpoint_every=s['checkpoint'],report=10),
         info['bcs'],folder/'mesh.npz',folder/'solution')
     cfg.update(integrated_budget=s['integrated_budget'],wf_alpha=0.,wall_production='WF0',pg_mode='off',benchmark_spec=dict(id=ID,Re=43000,mesh=info['options']),benchmark_continuity_scale=info['load'])
+    if engine=='p2p1':
+        from .unified_core import positive
+        cfg.update(predictor_shift=positive(s.get('p2_shift',1.2),'P2 predictor shift'))
     if engine=='brp0':cfg.update(integrated_budget=False,wall_production='BR centroid',br_startup_refresh=5)
     if engine=='perf10':
         cfg.update(wall_production='integrated' if s['integrated_budget'] else 'WF0',stabilization_metric='invariant',stabilization_model='bazilevs',wall_quadrature='symmetric_degree6')
@@ -127,7 +130,7 @@ if __name__=='__main__':
         cfg=prepare(folder,s)
         engine=Path(__file__).resolve().parents[1]/'enayet_engine'
         os.environ['PYTHONPATH']=os.pathsep.join([str(engine),str(engine.parent),os.environ.get('PYTHONPATH','')])
-        os.chdir(engine.parent if cfg["resident_engine"]=="brp0" else engine)
+        os.chdir(engine.parent if cfg["resident_engine"] in ("brp0","p2p1") else engine)
         cmd=[sys.executable,'-u','-m',cfg['resident_engine']+'.runner',str(folder/'model.case'),'--gpu',str(s['gpu']),'--threads',str(s['threads'])]
         if mode=='check':cmd.append('--check')
         os.execv(sys.executable,cmd)

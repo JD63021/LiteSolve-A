@@ -87,7 +87,7 @@ def inlet(mesh,speed):
 def attach_case(cfg,mesh,requested):
     bc=validate(cfg,mesh,requested)
     speed=positive(bc['speed_m_s'],'Bulk speed')
-    if cfg.get('resident_engine') not in ('perf10','perf13','mpi','brp0'):
+    if cfg.get('resident_engine') not in ('perf10','perf13','mpi','brp0','p2p1'):
         from unified import ports_normal
         if not getattr(ports_normal,'CHOI_PROFILE',False):
             raise ValueError('Choose resident SIMPLE or update the assembled inlet with tools/enable_sudo_assembled.py')

@@ -1,0 +1,7 @@
+New LiteSolve-A unified application modules: GPL-3.0-or-later (see COPYING).
+The installer copies the user's existing LiteSolve-A installation, retains its
+original files and notices, and connects to the existing NodalS-lite executable.
+No NodalS binary, Gmsh binary, ParaView binary, or external dependency is bundled.
+The prior archived manifold pulling-triangulation routine is retained as GPL code.
+Third-party packages remain under their own licenses; before distribution audit
+all existing source and dependency notices. No claim of relicensing third-party code.

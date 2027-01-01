@@ -83,7 +83,7 @@ def _average(m,values):
     def avg(w):return np.bincount(bins,weights=w*values[ids])/np.bincount(bins,weights=w)
     return avg(m['ve_centre']),avg(m['ve_full'])
 
-def _wall_fields(mesh,X,E,u,nu,sides,br=None):
+def _wall_fields(mesh,X,E,u,nu,sides,br=None,p2=None):
     F=mesh['ve_faces']
     own=mesh['ve_owner']
     n=mesh['ve_normals']
@@ -94,7 +94,11 @@ def _wall_fields(mesh,X,E,u,nu,sides,br=None):
     uniq,inv=np.unique(own,return_inverse=True)
     inv=inv.ravel()
     v=u[E[uniq]].mean(1)
-    if br is not None:
+    if p2 is not None:
+        from p2p1.fields import Field
+        field=Field(p2)
+        v=field.centroid(uniq)
+    elif br is not None:
         from brp0.fields import vectors,wall_values
         ids,vec=vectors(br)
         v+=(27/64)*vec[ids[uniq]].sum(1)
@@ -108,7 +112,10 @@ def _wall_fields(mesh,X,E,u,nu,sides,br=None):
     y=y[:physical]
     shear=wall_shear(v[inv[:physical]],n[:physical],y,nu)
     yp=y*np.sqrt(np.linalg.norm(shear,axis=1))/nu
-    if br is not None:
+    if p2 is not None:
+        beta,yp,ut=field.wall_values(F[:physical])
+        shear=beta[:,None]*(ut-dot(ut,n[:physical])[:,None]*n[:physical])
+    elif br is not None:
         beta,yp=wall_values(br,F[:physical])
         ut=u[F[:physical]].mean(1)
         shear=beta[:,None]*(ut-dot(ut,n[:physical])[:,None]*n[:physical])
@@ -123,7 +130,7 @@ def _wall_fields(mesh,X,E,u,nu,sides,br=None):
                           centroid_median_mm=float(1000*np.median(y[s])),
                           area_yplus_30_300_pct=float(100*np.average((yp[s]>=30)&(yp[s]<=300),weights=a[s]))))
     floor=slice(0,count[0])
-    return shear[floor,0],v[inv[floor],0],u[F[floor],0].mean(1),stats
+    return shear[floor,0],v[inv[floor],0],(ut[floor,0] if p2 is not None else u[F[floor],0].mean(1)),stats
 
 def compute(mesh,cp,cfg,result):
     b=cfg['benchmark_spec']
@@ -138,7 +145,7 @@ def compute(mesh,cp,cfg,result):
     side_max=float(np.linalg.norm(u[side],axis=1).max())
     if b['sides']=='zero_velocity' and side_max>1.e-7*speed:
         raise ValueError('Saved velocity is nonzero on a no-slip sidewall. Check the solver adapter.')
-    shear,centroid,wall,stats=_wall_fields(mesh,X,E,u,nu,b["sides"],cp if cfg.get("resident_engine")=="brp0" else None)
+    shear,centroid,wall,stats=_wall_fields(mesh,X,E,u,nu,b["sides"],cp if cfg.get("resident_engine")=="brp0" else None,cp if cfg.get("resident_engine")=="p2p1" else None)
     x=mesh['ve_x_H']
     summaries=[]
     curves={'x_H':x.tolist()}
@@ -160,7 +167,7 @@ def compute(mesh,cp,cfg,result):
         elif len(first['all_'+key+'_H'])>1:warnings.append('Multiple crossings for '+label+'. Showing the last. Inspect the curve.')
     if not (np.isclose(speed,SPEED) and np.isclose(nu,NU,atol=0,rtol=1e-4)):
         warnings.append('Speed or viscosity differs from the reference case.')
-    if result.get('residual_audit_ok') is False:
+    if cfg.get('resident_engine')=='perf13' and result.get('residual_audit_ok') is False:
         warnings.append('PERF13 residual checks disagreed. Inspect the checks in result.json.')
     converged=bool(result.get('converged',False))
     if not converged:warnings.append('Convergence has not been confirmed for this checkpoint.')

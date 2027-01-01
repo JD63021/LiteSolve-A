@@ -20,7 +20,7 @@ def references():
         yield a,m,z
 
 
-def profile(X,E,u,angle,dist,cells=None):
+def profile(X,E,u,angle,dist,cells=None,p2=None):
     """Sample inner to outer in mm. Reject the opposite straight at 0 and 180°."""
     theta=np.deg2rad(angle)
     sn,cs=np.sin(theta),np.cos(theta)
@@ -41,6 +41,12 @@ def profile(X,E,u,angle,dist,cells=None):
     edges=np.sort(np.c_[ids[:-1],ids[1:]],axis=1)
     if not np.array_equal(np.unique(ab,axis=0),np.unique(edges,axis=0)):
         raise ValueError(f'Nonconforming Choi traverse at {angle}°')
+    if p2 is not None:
+        seg=np.clip(np.searchsorted(abscissa,dist,side='right')-1,0,len(edges)-1)
+        t=(dist-abscissa[seg])/(abscissa[seg+1]-abscissa[seg])
+        m=p2.edge_values(edges)@tangent
+        z=u[ids]@tangent
+        return (1-t)*(1-2*t)*z[seg]+t*(2*t-1)*z[seg+1]+4*t*(1-t)*m[seg]
     if cells is None:return np.interp(dist,abscissa,u[ids]@tangent)
     values=np.empty(len(dist))
     seg=np.clip(np.searchsorted(abscissa,dist,side='right')-1,0,len(edges)-1)
@@ -58,15 +64,22 @@ def profile(X,E,u,angle,dist,cells=None):
     return values
 
 
-def pressures(mesh,X,u,p,rho):
+def pressures(mesh,X,u,p,rho,p2=None):
     result=[]
     phi=np.array([[1/3]*3,[.6,.2,.2],[.2,.6,.2],[.2,.2,.6]])
     w=np.array([-27.,25.,25.,25.])/48
+    if p2 is not None:
+        from .unified_surface import face_rule
+        pts=list(face_rule(4))
+        phi,w=map(np.asarray,zip(*pts))
     for key,direction in [('inlet_faces',1.),('outlet_faces',-1.)]:
         f=mesh[key]
         a,b,c=X[f].transpose(1,0,2)
         area=.5*np.linalg.norm(np.cross(b-a,c-a),axis=1)
         v=phi@u[f]
+        if p2 is not None:
+            edges=np.array([[0,1],[1,2],[2,0]])
+            v=(phi*(2*phi-1))@u[f]+(4*phi[:,edges].prod(2))@p2.edge_values(f[:,edges])
         flux=area[:,None]*w*direction*v[:,:,0]
         pt=p[f]@phi.T+.5*np.sum(v*v,axis=2)
         result.append((np.average(p[f].mean(1),weights=area),flux.sum(),
@@ -89,7 +102,10 @@ def compute(mesh,cp,cfg,result):
         raise ValueError('Saved inlet differs from the developed Choi trace')
     mean=np.average(u[mesh['inlet_faces'],0].mean(1),weights=area)
     re=mean*D/cfg['nu']
-    cells=None
+    cells=p2=None
+    if cfg.get('resident_engine')=='p2p1':
+        from p2p1.fields import Field
+        p2=Field(cp)
     if cfg.get('wall_normal')=='dcc':
         cells=np.asarray(cp['u_physical_cells'],float)
         if cells.shape!=(len(E),4,3) or not np.isfinite(cells).all():raise ValueError('Invalid DCC field')
@@ -111,7 +127,7 @@ def compute(mesh,cp,cfg,result):
                     lite_vs_choi_common_m_s=rms(e[mask]))
     for angle,obs,az in references():
         line=np.linspace(.5,D*1000-.5,177)
-        pred=profile(X,E,u,angle,np.r_[line,obs[:,0]],cells)
+        pred=profile(X,E,u,angle,np.r_[line,obs[:,0]],cells,p2)
         curves.extend([angle,x,y] for x,y in zip(line,pred))
         vals=np.interp(obs[:,0],az[:,0],az[:,1],left=np.nan,right=np.nan)
         rows=np.c_[np.full(len(obs),angle),obs,pred[len(line):],vals]
@@ -130,7 +146,8 @@ def compute(mesh,cp,cfg,result):
     elif 'p' in cp:
         p=np.asarray(cp['p'],float).reshape(-1)
         if len(p)!=len(X) or not np.isfinite(p).all():raise ValueError('Invalid checkpoint pressure')
-        data.update(pressures(mesh,X,u,p,cfg['density']))
+        if p2 is not None:data['field']='P2 on mesh edges'
+        data.update(pressures(mesh,X,u,p,cfg['density'],p2))
     return data,curves,matched
 
 

@@ -2,6 +2,10 @@
 
 An open-source CFD workbench built around NodalS-lite. LiteSolve-A provides an editable stepwise workflow, an expert interface, a benchmarking workspace and a separate adaptive mesh-study workspace.
 
+## GPU P2/P1 with optional invariant VMS
+
+Run `ARCH=sm_86 bash launch_p2p1.sh` to open RANS benchmarks with P2/P1 preselected on GPU 0. The solver uses affine tets, BF3 wall flux correction, k–τ SST and FP32 inexact SIMPLE with the PERF10 sweep counts and pressure tolerance. Start with grad-div on and SUPG and PSPG off. See the [P2/P1 guide](docs/p2p1.md) for outputs, controls and verification.
+
 ## GPU BR/P0 with k–τ SST
 
 Launch with `ARCH=sm_86 bash launch.sh`. Select **GPU BR/P0** in Stepwise or Expert under **Physics & solver**, or in **Benchmarking → RANS benchmarks**. Each inlet can have its own speed, k and ω. Each outlet can have its own traction pressure. Run `ARCH=sm_86 bash run_br_ports.sh --gpu 0 --threads 16` for a small pressure-split check. See the [BR/P0 guide](docs/brp0.md) for installation, benchmarks, controls and verification scope.
@@ -12,7 +16,7 @@ The Enayet launch defaults to invariant PERF10 SIMPLE with Original SST and a 1/
 
 Run `bash run_enayet.sh` to open the [Enayet bend workspace](docs/enayet.md) with structured, Gmsh 5, square-core O-grid and hybrid meshes. The hybrid option can extend Delaunay refinement through 25% or 50% of the downstream pipe.
 
-Use `bash run_enayet_bf3.sh` for **P1+BF3/P0** with monolithic FGMRES, global Schur correction and k–ω SST. [Reuse an existing BF3 build or build it once](app/bf3p0/README.md). The GUI never compiles this solver. All four Enayet solver choices share the mesh controls and live 75° comparison against Enayet measurements and commercial code public data.
+Use `bash run_enayet_bf3.sh` for **P1+BF3/P0** with monolithic FGMRES, global Schur correction and k–ω SST. [Reuse an existing BF3 build or build it once](app/bf3p0/README.md). The GUI never compiles this solver. All Enayet solver choices share the mesh controls and live 75° comparison against Enayet measurements and commercial code public data.
 
 ## Turbulent pipe (500D)
 

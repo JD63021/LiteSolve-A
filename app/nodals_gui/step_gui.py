@@ -30,7 +30,7 @@ class StepWorkspace(BenchmarkBase):
         for obj in (self.physics,self.scheme):obj.setEnabled(False)
         self.backend.removeItem(self.backend.findData('cpu'))
         for i in reversed(range(self.mode.count())):
-            if self.mode.itemData(i) not in ('brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled'):self.mode.removeItem(i)
+            if self.mode.itemData(i) not in ('p2p1','brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled'):self.mode.removeItem(i)
         defaults=dict(nu=step.NU,density=1.225,outer=5000,outer_tol=.0001,global_tol=.001,
                       relax=.5,report=10,vtu=500,checkpoint_every=100)
         if self.reduced:defaults.update(step.SLIP_SETTINGS)
@@ -307,7 +307,7 @@ class StepWorkspace(BenchmarkBase):
         return d
 
     def solver_command(self,cfg):
-        if cfg.get('resident_engine') in ('brp0','perf13','mpi'):return super().solver_command(cfg)
+        if cfg.get('resident_engine') in ('p2p1','brp0','perf13','mpi'):return super().solver_command(cfg)
         adapter=ROOT.parent/'installers/resident/resident/run_resident.py'
         if adapter.is_file():return [str(adapter),'--solver-root',self.scan_req['solver_root']]
         return super().solver_command(cfg)

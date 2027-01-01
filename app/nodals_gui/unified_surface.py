@@ -134,7 +134,16 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512,direct_groups=None):
             raise ValueError('Selected force surface is not closed')
     # BF3 correction is defined on every wall of the element, not just the selected surface.
     br=cfg.get('resident_engine')=='brp0'
-    if br:
+    p2=cfg.get('resident_engine')=='p2p1'
+    if p2:
+        from p2p1.fields import Field,curvature
+        field=Field(cp)
+        coef=field.coefficients()
+        beta=np.zeros(nf)
+        ywall=np.zeros(nf)
+        trace=np.zeros((nf,3))
+        beta[model],ywall[model],trace[model]=field.wall_values(F[model])
+    elif br:
         from brp0.fields import coefficients,wall_values
         coef=coefficients(cp)
         pcell=cp['p_cell']
@@ -169,8 +178,13 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512,direct_groups=None):
                 g2=.25*np.sum(g*g,(1,2))
             m2=np.sum(metric**2,(1,2))
             active=[] if C is None else [q for q in range(4) if np.any(C[:,q])]
+            if p2:edge=field.excess(e)
             def fields(N,second=False):
                 vel=np.einsum('i,eia->ea',N,v);gu=gu0.copy() if active else gu0;vs=np.zeros_like(vel)
+                if p2:
+                    dv,dg,vs=curvature(N,g,edge,second)
+                    vel+=dv
+                    gu=gu+dg
                 for q in active:
                     b,db,H=bubble(N,g,LOCAL[q],second);c=C[:,q];vel+=b*c;gu+=c[:,:,None]*db[:,None,:]
                     if second:vs+=np.trace(H,axis1=1,axis2=2)[:,None]*c+mv(H,c)/3
@@ -185,7 +199,7 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512,direct_groups=None):
             for N,w in (() if quick else volume_rule()):
                 b,db,_=bubble(N,g,LOCAL[f]);vel,gu,div,S,vs,vis=fields(N,True);material=mv(gu,vel)+np.einsum('i,eia->ea',N,at)
                 rm=material-vis[:,None]*vs-mv(S,gn)+gp
-                den=36*vis**2*m2+dot(vel,mv(metric,vel))+4*invdt**2;tm=1/np.sqrt(den);tc=1/(tm*g2)
+                den=(cfg['velocity_CI'] if p2 else 36)*vis**2*m2+dot(vel,mv(metric,vel))+4*invdt**2;tm=1/np.sqrt(den);tc=1/(tm*g2)
                 R=b*material+vis[:,None]*mv(S,db)-(p@N)[:,None]*db+gd*(tc*div)[:,None]*db+supg*(tm*dot(vel,db))[:,None]*rm
                 reaction-=w*vol[:,None]*R/.45
             resolved=rho*a[:,None]*raw;reaction*=rho;direct=resolved.copy();wall=model[ii];shear=np.zeros_like(raw)
@@ -195,9 +209,9 @@ def integrate(mesh,cp,cfg,faces,assign,chunk=512,direct_groups=None):
                 shear[wall]=rho*a[wall,None]*wall_shear(uc[wall],n[wall],y[wall],nu)
                 if quick:
                     yp[ii]=y*np.sqrt(np.linalg.norm(shear,axis=1)/(rho*a))/nu
-                if br:
+                if br or p2:
                     wi=ii[wall]
-                    shear[wall]=rho*(area[wi]*beta[wi])[:,None]*tangent(U[F[wi]].mean(1),norm[wi])
+                    shear[wall]=rho*(area[wi]*beta[wi])[:,None]*tangent(trace[wi] if p2 else U[F[wi]].mean(1),norm[wi])
                     if quick:yp[wi]=ywall[wi]
                 # For a wall function, use modeled tangential traction, not unresolved viscous shear.
                 direct[wall]=dot(resolved[wall],n[wall])[:,None]*n[wall]+shear[wall]
@@ -230,6 +244,8 @@ def report(run):
     if cfg.get('resident_engine')=='brp0':
         d.update(pressure_note='P0 trace from the owner tetrahedron, multiplied by density.',
                  reaction_note='Weak recovery estimate with projected eddy viscosity. Direct wall force uses the applied BR wall shear and resolved normal stress.')
+    if cfg.get('resident_engine')=='p2p1':
+        d.update(pressure_note='Linear pressure integrated on each triangle and multiplied by density.', reaction_note='Weak recovery estimate with P2 velocity, BF3 and projected eddy viscosity. Direct shear uses the P2 face mean and centroid Spalding coefficient.')
     tmp=run/'surface_integrals.tmp';tmp.write_text(json.dumps(d,indent=2,allow_nan=False));tmp.replace(run/'surface_integrals.json')
     with (run/'surface_integrals.csv').open('w',newline='') as f:
         keys=['scope','name','group','triangles','area_m2','pressure_mean_Pa','pressure_integral_Pa_m2']+[key+'_'+ax for key in VECTOR_FIELDS for ax in 'xyz'];writer=csv.DictWriter(f,keys);writer.writeheader()

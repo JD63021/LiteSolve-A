@@ -77,7 +77,7 @@ class BenchmarkBase(UnifiedWorkspace):
                     self.mode.setCurrentIndex(self.mode.findData(target))
             mode=self.mode.currentData()
             mpi=mode=='mpi_simple'
-            if mode in ('brp0','resident_simple','resident_coupled','perf13_simple'):
+            if mode in ('p2p1','brp0','resident_simple','resident_coupled','perf13_simple'):
                 self._last_gpu_mode=mode
             if mpi:
                 self.backend.setCurrentIndex(self.backend.findData('mpi'))
@@ -89,7 +89,7 @@ class BenchmarkBase(UnifiedWorkspace):
             form.setRowVisible(widget,mpi)
         form.setRowVisible(self.fast_smoother,not mpi)
         for key in ('threads','gpu','fg_tol','fg_cap','restart','pcd_tol','dt','end','picard_tol','picard_cap'):
-            form.setRowVisible(self.fields[key],not mpi)
+            form.setRowVisible(self.fields[key],not mpi and (mode!='p2p1' or key in ('threads','gpu')))
         self.solver_root.parentWidget().setEnabled(not mpi)
         self.solver_root.parentWidget().setToolTip('The MPI solver is included in LiteSolve-A.' if mpi else '')
         if mpi:
@@ -152,7 +152,7 @@ class BenchmarkWorkspace(BenchmarkBase):
         self.mode.setCurrentIndex(self.mode.findData('resident_simple'));self.backend.setCurrentIndex(self.backend.findData('gpu'))
         # No unsupported laminar/transient/pure PCD choices in this benchmark.
         for i in reversed(range(self.mode.count())):
-            if self.mode.itemData(i) not in ('brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled','segregated','simple_full','simple_lower','hybrid'):self.mode.removeItem(i)
+            if self.mode.itemData(i) not in ('p2p1','brp0','mpi_simple','perf13_simple','resident_simple','resident_coupled','segregated','simple_full','simple_lower','hybrid'):self.mode.removeItem(i)
         self.fields['nu'].setText(str(self.model.NU) if self.is_bend else '1.460735e-5');self.fields['density'].setText('1.0')
         self.fields['outer'].setText('2000');self.fields['outer_tol'].setText('0.001');self.fields['global_tol'].setText('0.01');self.fields['report'].setText('10');self.fields['vtu'].setText('100')
         self.bulk_first.clear();self.bulk_layers.setText('3');self.bulk_ratio.setText('1.2')
@@ -205,7 +205,7 @@ class BenchmarkWorkspace(BenchmarkBase):
             f.labelForField(self.target_re).setText('Reynolds number')
             self.note(l,'Smooth pipe • 50 m/s plug inlet • 0 Pa outlet traction • air at 1.225 kg/m³ and μ = 1.7894 × 10⁻⁵ Pa·s. '
                         'Compare area-averaged static pressure across 500D and every 50D. Commercial code public data give 21,744 Pa over 500D.')
-            self.note(l,'The packaged BR/P0 or PERF13 solver uses the selected solver Python. Other solvers require an existing NodalS installation.')
+            self.note(l,'The packaged P2/P1, BR/P0 or PERF13 solver uses the selected solver Python. Other solvers require an existing NodalS installation.')
         elif self.is_choi:
             self.note(l,'Choi square U-bend   •   Side 88.9 mm, radius 3.375D, 1 m inlet and 0.4 m outlet. Uses the developed three-component square-duct velocity profile at your bulk speed. Reference data stay at nominal Re 72,600.')
         elif self.is_bend:

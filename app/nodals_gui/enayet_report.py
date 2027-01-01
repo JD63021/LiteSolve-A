@@ -8,7 +8,7 @@ from .enayet import ID
 def reference(name):
     return np.loadtxt(Path(__file__).with_name('enayet_ref')/('enayet_75deg_'+name+'_digitized.csv'),skiprows=1,delimiter=',',usecols=(0,1)).T
 
-def sample(X,E,W,u,q,dof=None):
+def sample(X,E,W,u,q,dof=None,p2=None):
     theta=np.deg2rad(75)
     tang=np.array([np.cos(theta),np.sin(theta),0.])
     inward=np.array([-np.sin(theta),np.cos(theta),0.])
@@ -21,13 +21,19 @@ def sample(X,E,W,u,q,dof=None):
     a=np.einsum('ei,eij->ej',center-.5*inward-p[:,0],inv)
     b=np.einsum('i,eij->ej',inward,inv)
     a=np.column_stack([1-a.sum(1),a]);b=np.column_stack([-b.sum(1),b])
-    if dof is None:W=set(map(tuple,np.sort(W,axis=1)))
+    if p2 is not None:
+        coef=p2.coefficients()
+        ids=np.flatnonzero(candidates)
+    elif dof is None:W=set(map(tuple,np.sort(W,axis=1)))
     else:bubbles=dof[candidates,4:]
     vel=np.full((len(q),3),np.nan)
     for j,row in enumerate(T):
         N=a[j]+q[:,None]*b[j]
         i=np.flatnonzero((N.min(1)>=-1.e-7)&np.isnan(vel[:,0]))
         if not len(i):continue
+        if p2 is not None:
+            vel[i]=p2.at(ids[j],N[i],coef)
+            continue
         v=N[i]@u[row]
         if dof is not None:
             # Native P1+BF3 has a vector coefficient on EVERY face, including
@@ -38,8 +44,8 @@ def sample(X,E,W,u,q,dof=None):
         for omit in range(4):
             f=np.delete(np.arange(4),omit)
             if tuple(sorted(row[f])) not in W:continue
-            p0,p1,p2=X[row[f]]
-            n=np.cross(p1-p0,p2-p0);n/=np.linalg.norm(n)
+            p0,p1,third=X[row[f]]
+            n=np.cross(p1-p0,third-p0);n/=np.linalg.norm(n)
             v-=20*np.prod(N[i][:,f],1)[:,None]*(u[row[f]].sum(0)@n)*n
         vel[i]=v
     return np.linalg.norm(vel,axis=1),vel@tang
@@ -61,14 +67,19 @@ def report(folder):
             X,E,W=m['X'],m['E'],m['wall_faces']
             if not np.array_equal(ck['E'],E) or not np.allclose(ck['X'],X,atol=1e-6):raise ValueError('Mesh differs from saved fields')
             br=cfg.get('resident_engine')=='brp0'
-            if br:
+            p2=cfg.get('resident_engine')=='p2p1'
+            if p2:
+                from p2p1.fields import Field
+                field=Field(ck)
+                speed,axial=sample(X,E,None,None,q,p2=field)
+            elif br:
                 from brp0.fields import vectors,wall_values
                 F,v=vectors(ck)
                 dof=np.column_stack((E,len(X)+F))
                 speed,axial=sample(X,E,None,np.vstack((ck['u'],v)),q,dof)
             else:speed,axial=sample(X,E,W,ck['u'].astype(float),q)
             it=int(ck['it']);a,b,c=X[W].transpose(1,0,2)
-            yp=float(np.average(wall_values(ck,W)[1] if br else ck['wall_states'][:,6],weights=np.linalg.norm(np.cross(b-a,c-a),axis=1)))
+            yp=float(np.average(field.wall_values(W)[1] if p2 else wall_values(ck,W)[1] if br else ck['wall_states'][:,6],weights=np.linalg.norm(np.cross(b-a,c-a),axis=1)))
     vals=speed[np.searchsorted(q,x)];flv=np.interp(x,xf,fl)
     if not np.isfinite(vals).all():raise ValueError('Some interior markers fall outside the meshed section. Refine the wall surface.')
     status='INTERIM'
@@ -94,6 +105,10 @@ def report(folder):
     if cfg.get('resident_engine')=='brp0':
         engine='BR/P0'
         metric='FGMRES + Vanka + AMG'
+        model='k–τ SST'
+    if cfg.get('resident_engine')=='p2p1':
+        engine='P2/P1'
+        metric='Invariant VMS • SIMPLE'
         model='k–τ SST'
     inlet=cfg.get('mapped_inlet',{}).get('meta',{}).get('label','1/7 power law')
     info=dict(reference_source='Commercial code public data',inlet=inlet,engine=engine,metric=metric,step=it,status=status,model=model,method=mesh,tets=len(E),yplus=yp,rmse_exp=rms(vals-exp),rmse_commercial=rms(vals-flv),commercial_exp=rms(flv-exp),dip_speed=float(vals[6]),recovery=float(vals[9]-vals[6]))

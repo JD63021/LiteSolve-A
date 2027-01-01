@@ -43,7 +43,7 @@ def guidance(U,nu,target):
 def validate(cfg,b):
     if not isinstance(b,dict) or b!=spec(b.get('structured'),b.get('sides'),b.get('profile'),b.get('id')):
         raise ValueError('Invalid Vogel–Eaton benchmark')
-    if cfg.get('resident_engine') not in ('perf10','perf13','mpi','brp0') or (cfg.get('wall_normal'),cfg.get('wall_sampling'),
+    if cfg.get('resident_engine') not in ('perf10','perf13','mpi','brp0','p2p1') or (cfg.get('wall_normal'),cfg.get('wall_sampling'),
         cfg.get('time_scheme'),cfg.get('flow_model'))!=('bf3','centroid','steady','rans'):
         raise ValueError('The step uses steady BF3 centroid RANS')
     bc=cfg['boundaries']
@@ -66,6 +66,8 @@ def attach_case(cfg,mesh,b):
     X=mesh['X']
     patches=group_arrays(mesh,cfg)
     check_geometry(X,patches,b['width_m'])
+    if cfg.get('resident_engine')=='p2p1':
+        cfg.update(predictor_shift=3.,momentum_damping=.6)
     if b['id']==SLIP_ID:
         # Match the completed wide comparison, keeping explicit case edits available.
         cfg['pressure_relaxation']=.3

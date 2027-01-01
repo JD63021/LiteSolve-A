@@ -12,7 +12,7 @@ from perf13 import runner
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--engine',choices=['perf13','brp0'],default='perf13')
+    p.add_argument('--engine',choices=['perf13','brp0','p2p1'],default='perf13')
     p.add_argument('--root',type=Path,default=Path.home()/'Downloads/LiteSolve-A_Unified_results',
                    help='Parent for fresh project directories')
     p.add_argument('--sectors',type=int,default=vm.SECTORS,help='Circumferential divisions, multiple of 8')
@@ -59,6 +59,9 @@ def new_project(args,req):
     settings=dict(vm.CONTROLS,mode='perf13_simple',backend='gpu',physics='rans',scheme='steady',
                   wall='bf3',density=vm.RHO,nu=vm.NU,gpu=args.gpu,threads=args.threads,
                   tau_floor_s=args.tau_min)
+    if args.engine=='p2p1':
+        from p2p1.settings import DEFAULTS
+        settings.update(DEFAULTS,mode='p2p1')
     if args.engine=='brp0':
         from brp0.settings import DEFAULTS
         settings.update(DEFAULTS,mode='brp0')
@@ -99,6 +102,10 @@ def main():
     folder=new_project(args,req)
     cmd=[str(folder),'--gpu',str(args.gpu),'--threads',str(args.threads)]
     if args.check:cmd.append('--check')
+    if args.engine=='p2p1':
+        from p2p1.runner import main as p2main
+        cmd[0]=str(folder/'model.case')
+        return p2main(cmd)
     if args.engine=='brp0':
         from brp0.runner import main as brmain
         cmd[0]=str(folder/'model.case')

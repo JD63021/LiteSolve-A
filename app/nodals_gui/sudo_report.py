@@ -44,7 +44,7 @@ def bubble_velocity(lam,coef):
     return np.einsum('...j,...jk->...k',27*np.prod(lam[...,LOCAL],axis=-1),coef)
 
 
-def section(X, E, u, s, ub, coef=None, cells=None):
+def section(X, E, u, s, ub, coef=None, cells=None, p2=None):
     """Cut once per cell. Integrate squared transverse velocity on each triangle.
 
     Include the plane in the low half-space to count coincident mesh faces once.
@@ -75,7 +75,7 @@ def section(X, E, u, s, ub, coef=None, cells=None):
         corners = np.take_along_axis(points,order[:,:,None],axis=1)
         speeds = np.take_along_axis(values,order[:,:,None],axis=1)
         if coef is not None:
-            active = np.any(coef[batch],axis=(1,2))
+            active = np.ones(len(batch),bool) if p2 is not None else np.any(coef[batch],axis=(1,2))
             eye = np.eye(4)
             lam = eye[a]+w*(eye[b]-eye[a])
             lam = np.take_along_axis(lam,order[:,:,None],axis=1)
@@ -94,11 +94,16 @@ def section(X, E, u, s, ub, coef=None, cells=None):
                 select = active[rows]
                 c = coef[batch[rows][select]] @ basis.T
                 N = lam[rows][select][:,[0,j,j+1]]
+                if p2 is not None:
+                    from p2p1.fields import edge_basis
+                    edge=p2.excess(batch[rows][select]) @ basis.T
                 vt = vel[select]
                 axial[select] = 0.
                 q2[select] = 0.
                 for bary,weight in face_rule(4):
                     value = bary @ vt + bubble_velocity(bary @ N,c)
+                    if p2 is not None:
+                        value+=np.einsum('ij,ijk->ik',edge_basis(bary@N),edge)
                     axial[select] += weight*value[:,2]
                     q2[select] += weight*np.sum(value[:,:2]**2,axis=1)
             area += weights.sum()
@@ -110,7 +115,7 @@ def section(X, E, u, s, ub, coef=None, cells=None):
                 Is=float(integral/(area*ub**2)))
 
 
-def vertical(X,E,u,s,ub,z,coef=None,cells=None):
+def vertical(X,E,u,s,ub,z,coef=None,cells=None,p2=None):
     """Locate the original tets on a vertical diameter, with no extrapolation."""
     center,_ = frame(s)
     ids = np.arange(len(E))
@@ -135,6 +140,9 @@ def vertical(X,E,u,s,ub,z,coef=None,cells=None):
             v = weights @ (u[e[k]] if cells is None else cells[ids[k]])
             if coef is not None:
                 v += bubble_velocity(weights,coef[ids[k]])
+            if p2 is not None:
+                from p2p1.fields import edge_basis
+                v+=edge_basis(weights)@p2.excess(ids[k])
             out[i] = v[1]/ub
     return out
 
@@ -153,11 +161,11 @@ def references():
     return sx,sy,sy/np.interp(0.,sx,sy),kx,ky
 
 
-def profiles(X,E,u,ub,coef=None,cells=None):
+def profiles(X,E,u,ub,coef=None,cells=None,p2=None):
     curves, matched, errors = [],[],[]
     z = np.unique(np.r_[np.linspace(-.5,.5,201),ref.SUDO_Z,ref.KIM_Z])
     for s in ref.STATIONS:
-        vel = vertical(X,E,u,s,ub,z,coef,cells)
+        vel = vertical(X,E,u,s,ub,z,coef,cells,p2)
         pred = vel[np.searchsorted(z,ref.SUDO_Z)]
         if not np.all(np.isfinite(pred)):
             raise ValueError(f'Missing Sudo points at {s}D. Refine the pipe circumference.')
@@ -190,13 +198,18 @@ def compute(mesh, cp, cfg, result):
     qin = float(areas @ u[faces,0].mean(1))
     ub = qin/areas.sum()
     re = ub*D/cfg['nu']
-    coef = cells = None
+    coef = cells = p2 = None
     field = 'Nodal P1'
     if cfg.get('wall_normal')=='dcc':
         cells = np.asarray(cp['u_physical_cells'],float)
         if cells.shape!=(len(E),4,3) or not np.isfinite(cells).all():
             raise ValueError('Invalid physical DCC checkpoint field')
         field = 'Physical DCC'
+    elif cfg.get('resident_engine')=='p2p1':
+        from p2p1.fields import Field
+        p2=Field(cp)
+        coef=p2.coefficients()
+        field='P2 + wall BF3'
     elif cfg.get('resident_engine')=='brp0':
         from brp0.fields import coefficients
         coef=coefficients(cp)
@@ -204,7 +217,7 @@ def compute(mesh, cp, cfg, result):
     elif cfg.get('bf3',True):
         coef = wall_coefficients(X,E,u,mesh)
         field = 'P1 + BF3'
-    rows = [section(X,E,u,s,ub,coef,cells) for s in STATIONS]
+    rows = [section(X,E,u,s,ub,coef,cells,p2) for s in STATIONS]
     ex = next(row['Is'] for row in rows if row['s_D']==0)
     if ex<=0:
         raise ValueError('Zero exit secondary intensity. Save a developed velocity field before normalizing decay.')
@@ -227,7 +240,7 @@ def compute(mesh, cp, cfg, result):
         warnings.append('A section differs from the nominal area by over 5%. Refine the mesh.')
     if not fits['LiteSolve']:
         warnings.append('Zero intensity at a fit station. Exponential fit unavailable.')
-    curves, matched, scores = profiles(X,E,u,ub,coef,cells)
+    curves, matched, scores = profiles(X,E,u,ub,coef,cells,p2)
     summary = dict(benchmark=cfg['benchmark_spec'], checkpoint_step=int(cp['it']),
                    converged=converged, bulk_m_s=ub, Re=re,
                    reported_centroid_yplus=result.get('yp'), inlet_flux_m3_s=qin,
